@@ -1384,7 +1384,7 @@ def icemake_v2_webhook(request):
             "message": "Ice Make V2 IVR Webhook is operational.",
             "target_agent": ice_v2_agent.name if ice_v2_agent else "Ice Make Support Agent V2",
             "agent_id": ice_v2_agent_id,
-            "inbound_phone_number": getattr(ice_v2_agent, "inbound_phone_number", "9484959435")
+            "inbound_phone_number": getattr(ice_v2_agent, "inbound_phone_number", "+917971019270")
         }, status=200)
 
     try:
@@ -2433,6 +2433,7 @@ def is_bot_did(num_str):
         "9429390434", "919429390434",
         "7971019486", "917971019486",
         "7971017251", "917971017251",
+        "7971019270", "917971019270",
         "7969016753", "917969016753",
         "9484959435", "919484959435",
         "8758007011", "918758007011",
@@ -3006,11 +3007,11 @@ def icemake_dashboard_data(request):
     from conversations.models import CallDetailRecord
     import requests as _requests
 
-    # Filter strictly for Ice Make V1 Voice Agent tickets (exclude V2 tickets)
+    # Filter strictly for Ice Make V1 Voice Agent tickets (strictly isolate from V2)
     tickets = IcemakeTicket.objects.filter(
         ~Q(conversation__agent__name__icontains="V2") &
         ~Q(conversation__agent__role_template__role_name__icontains="V2") &
-        (Q(machine_sr_no__in=["", "Not Provided"]) | Q(conversation__agent__name__iexact="Ice Make Support Agent"))
+        (Q(conversation__agent__name__iexact="Ice Make Support Agent") | Q(conversation__agent__role_template__role_name__iexact="Ice Make Cold Room Support"))
     ).select_related("conversation").order_by("-created_at")
     
     data = []
@@ -3038,6 +3039,10 @@ def icemake_dashboard_data(request):
                     received_at__gte=t.created_at - timedelta(minutes=15),
                     received_at__lte=t.created_at + timedelta(minutes=15),
                     conversation__agent__role_template__role_name__icontains="Ice Make"
+                ).exclude(
+                    Q(conversation__agent__name__icontains="V2") |
+                    Q(conversation__agent__role_template__role_name__icontains="V2") |
+                    Q(did__icontains="7971019270")
                 ).exclude(recording_file_name="").order_by("-received_at").first()
                 if cdr_phone:
                     cdr = cdr_phone
@@ -3254,11 +3259,12 @@ def icemake_v2_dashboard_data(request):
 
     ist_tz = _zi.ZoneInfo("Asia/Kolkata")
 
-    # Filter tickets specifically created by Ice Make Support Agent V2
+    # Filter tickets specifically created by Ice Make Support Agent V2 (strictly isolate from V1)
     tickets = IcemakeTicket.objects.filter(
         Q(conversation__agent__name__icontains="V2") | 
-        Q(conversation__agent__role_template__role_name__icontains="V2") |
-        ~Q(machine_sr_no__in=["", "Not Provided"])
+        Q(conversation__agent__role_template__role_name__icontains="V2")
+    ).exclude(
+        conversation__agent__name__iexact="Ice Make Support Agent"
     ).select_related("conversation").order_by("-created_at")
 
     # State engineer resolution from icemake_v2_bot
@@ -3355,60 +3361,6 @@ def icemake_v2_dashboard_data(request):
             "engineer_phone": eng_phone,
             "created_at": created_at_formatted,
             "cdr_id": cdr.id if cdr else None,
-        })
-
-    # Include standalone / unlinked CDRs for Ice Make V2 (calls, Push API webhook events, missed/inbound calls)
-    linked_cdr_ids = {item["cdr_id"] for item in data if item.get("cdr_id")}
-    unlinked_cdrs = CallDetailRecord.objects.filter(
-        Q(did__icontains="7971019486") |
-        Q(did__icontains="9484959435") |
-        Q(conversation__agent__name__icontains="V2") |
-        Q(conversation__agent__role_template__role_name__icontains="V2")
-    ).exclude(id__in=linked_cdr_ids).order_by("-id")[:100]
-
-    for c in unlinked_cdrs:
-        c_calldate = c.calldate or c.received_at
-        created_at_formatted = ""
-        if c_calldate:
-            try:
-                created_at_formatted = localtime(c_calldate, ist_tz).strftime("%Y-%m-%d %H:%M:%S")
-            except Exception:
-                created_at_formatted = c_calldate.strftime("%Y-%m-%d %H:%M:%S")
-
-        rec_url = c.recording_file_name or ""
-        if rec_url and not rec_url.startswith("http"):
-            if rec_url.startswith("/media/"):
-                rec_url = request.build_absolute_uri(rec_url)
-            else:
-                rec_url = f"https://voice-bot.on-forge.com/recordings/{rec_url}"
-
-        eng_phone, eng_name = get_engineer_for_state("")
-
-        data.append({
-            "id": f"cdr_{c.id}",
-            "source": "Ice Make V2 Webhook / Inbound",
-            "ticket_number": f"CALL-{c.id}",
-            "customer_name": f"Caller ({c.phone_number})" if c.phone_number else "Inbound Caller",
-            "language": getattr(c.conversation, "language", "hi") if c.conversation else "hi",
-            "registered_mobile": c.phone_number or "Not Provided",
-            "caller_phone": c.phone_number or "Not Provided",
-            "city": "Not Provided",
-            "state": "Not Provided",
-            "city_state": "Not Provided",
-            "pin_code": "",
-            "address": "Not Provided",
-            "machine_sr_no": "Not Provided",
-            "machine_model_no": "General Call / IVR",
-            "issue_type": "Inbound Call",
-            "issue_description": f"Inbound Call on DID {c.did or '9484959435'}. Status: {c.disposition or 'ANSWERED'}",
-            "google_sheet_synced": False,
-            "recording_url": rec_url,
-            "call_duration": c.duration or 0,
-            "call_status": c.disposition or "ANSWERED",
-            "assigned_engineer": eng_name,
-            "engineer_phone": eng_phone,
-            "created_at": created_at_formatted,
-            "cdr_id": c.id,
         })
 
     # Sort newest first
