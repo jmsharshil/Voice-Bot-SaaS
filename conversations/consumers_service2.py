@@ -2971,13 +2971,17 @@ class VoiceBotConsumerService2(AsyncWebsocketConsumer):
                     from django.utils import timezone
                     from conversations.models import CallDetailRecord
                     try:
+                        is_v2_call = getattr(self, "strategy_key", None) in ["icemake_v2", "icemake_v2_strategy"] or (
+                            getattr(self, "agent", None) and "v2" in getattr(self.agent, "name", "").lower()
+                        )
+                        auto_did = "+917971019270" if is_v2_call else "+917971019486"
                         cdr, created = CallDetailRecord.objects.get_or_create(
                             conversation_id=conv_id,
                             defaults={
                                 "telecom_call_id": conv_id,
                                 "phone_number": "unknown",
                                 "calldate": timezone.now(),
-                                "did": "919484959435",
+                                "did": auto_did,
                                 "disposition": "ANSWERED",
                                 "call_type": "INBOUND",
                                 "uniqueid": f"conv_{conv_id}",
