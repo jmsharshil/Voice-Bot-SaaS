@@ -2414,77 +2414,13 @@ def _send_meta_whatsapp_template(to_phone: str, template_name: str, parameters: 
 
 def _send_whatsapp_ticket_confirmation(ticket):
     """
-    Sends WhatsApp confirmation message with Ice Make ticket details via Meta Cloud API (or WASender fallback).
-    Template: icemake_customers
-    Variables:
-      {{1}} = Customer Name
-      {{2}} = Complaint Number
-      {{3}} = Customer Name
-      {{4}} = State
-      {{5}} = Contact Number
+    [DEACTIVATED FOR ICEMAKE V2 VOICE AGENT]
+    WhatsApp notification to customers is deactivated exclusively for Ice Make V2.
     """
-    try:
-        import os
-        from django.conf import settings
-        target_phone = ticket.registered_mobile or (ticket.conversation.user_number if ticket.conversation else None)
-        if not target_phone or str(target_phone).strip() in ["unknown", "None", ""]:
-            logger.warning("[ICEMAKE WA] No valid phone number to send WhatsApp message.")
-            return
+    print(f"[ICEMAKE V2 WA DEACTIVATED]: Customer WhatsApp notification skipped for Ticket #{getattr(ticket, 'ticket_number', 'N/A')}")
+    return
 
-        clean_phone = "".join(filter(str.isdigit, str(target_phone)))
-        if len(clean_phone) == 10:
-            clean_phone = "91" + clean_phone
-        elif len(clean_phone) == 11 and clean_phone.startswith("0"):
-            clean_phone = "91" + clean_phone[1:]
 
-        meta_phone_id = getattr(settings, "ICEMAKE_PHONE_NUMBER_ID", None) or os.getenv("ICEMAKE_PHONE_NUMBER_ID") or getattr(settings, "META_PHONE_NUMBER_ID", None) or os.getenv("META_PHONE_NUMBER_ID")
-        meta_access_token = getattr(settings, "WHATSAPP_TOKEN", None) or os.getenv("WHATSAPP_TOKEN") or getattr(settings, "META_ACCESS_TOKEN", None) or os.getenv("META_ACCESS_TOKEN")
-
-        cust_name = str(ticket.customer_name or "Customer").strip()
-        ticket_no = str(ticket.ticket_number or "N/A").strip()
-        city_state_str = str(ticket.city_state or "").strip()
-        if "," in city_state_str:
-            state_val = city_state_str.split(",")[-1].strip()
-        else:
-            state_val = city_state_str or "India"
-        cust_phone_display = str(ticket.registered_mobile or (clean_phone[2:] if clean_phone.startswith("91") else clean_phone)).strip()
-
-        if meta_phone_id and meta_access_token:
-            meta_res = _send_meta_whatsapp_template(
-                to_phone=clean_phone,
-                template_name="icemake_customers",
-                parameters=[
-                    cust_name,
-                    ticket_no,
-                    cust_name,
-                    state_val,
-                    cust_phone_display
-                ]
-            )
-            if meta_res.get("success"):
-                print(f"📲 [ICEMAKE META WA SUCCESS]: Sent 'icemake_customers' template to {clean_phone} for Ticket #{ticket.ticket_number}")
-                return
-
-        from bot.services.whatsapp_service import send_whatsapp_message
-        wa_text = (
-            f"*Complaint Registered Successfully !*\n"
-            f"*Ice Make Refrigeration Limited*\n\n"
-            f"Dear *{cust_name}*,\n\n"
-            f"Thank you for contacting our 24x7 DF Division Customer Care Support. Your service complaint has been successfully registered.\n\n"
-            f"Complaint Details:\n"
-            f"📝 Complaint Number: *{ticket_no}*\n"
-            f"🕒 Status: *Assigned to Service Engineer*\n"
-            f"📞 Support: *24x7 Customer Care Support*\n\n"
-            f"Our technical service team will contact you shortly to resolve the issue. Thank you for choosing Ice Make.\n\n"
-            f"Customer Name: *{cust_name}*\n"
-            f"State: *{state_val}*\n"
-            f"Contact Number: *{cust_phone_display}*\n"
-            f"Have a wonderful day! ☀️"
-        )
-        res = send_whatsapp_message(clean_phone, wa_text)
-        print(f"📲 [ICEMAKE WA SUCCESS]: WhatsApp confirmation sent to {clean_phone} for Ticket #{ticket.ticket_number}. Response: {res}")
-    except Exception as e:
-        logger.error("[ICEMAKE WA ERROR] Failed to send WhatsApp confirmation: %s", e)
 # Exact Zone & State Wise Engineer Mapping Table for Ice Make
 STATE_ENGINEER_MAPPING = {
     # 1. Gujarat, Dadra and Nagar Haveli and Daman and Diu - AKASH BHATT
@@ -2655,83 +2591,11 @@ def get_engineer_for_state(location_str: str) -> tuple:
 
 def _send_whatsapp_engineer_notification(ticket):
     """
-    Sends WhatsApp alert to the Service Engineer using Meta Cloud API (or WASender fallback).
-    Routes to specific state engineer based on user's city/state.
-    Template: icemake_df
-    Variables:
-      {{1}} = COMPLAINT NO
-      {{2}} = STATE / CITY
-      {{3}} = NAME
-      {{4}} = NUMBER
-      {{5}} = ADDRESS
-      {{6}} = MACHINE MODEL NO
-      {{7}} = MACHINE SERIAL NO
-      {{8}} = TYPE OF COMPLAIN
-      {{9}} = WarrantyStatus
+    [DEACTIVATED FOR ICEMAKE V2 VOICE AGENT]
+    WhatsApp alert to service engineers is deactivated exclusively for Ice Make V2.
     """
-    try:
-        import os
-        from django.conf import settings
-        
-        cust_phone = ticket.registered_mobile or (ticket.conversation.user_number if ticket.conversation else "N/A")
-        ticket_no = str(ticket.ticket_number or "N/A")
-        cust_name = str(ticket.customer_name or "Customer")
-        city_state = str(ticket.city_state or "N/A")
-        address = str(ticket.company_name or ticket.pin_code or "Not Provided")
-        machine_model = str(ticket.machine_model_no or "Deep Freezer")
-        machine_sr = str(ticket.machine_sr_no or "Not Provided")
-        issue_type = str(ticket.issue_type or ticket.issue_description or "General Service")
-        warranty_status = "TO BE VERIFIED"
-
-        # Resolve engineer phone number and name based on customer's state
-        engineer_number, assigned_eng = get_engineer_for_state(city_state)
-        
-        clean_eng = "".join(filter(str.isdigit, str(engineer_number)))
-        if len(clean_eng) == 10:
-            clean_eng = "91" + clean_eng
-        elif len(clean_eng) == 11 and clean_eng.startswith("0"):
-            clean_eng = "91" + clean_eng[1:]
-
-        meta_phone_id = getattr(settings, "ICEMAKE_PHONE_NUMBER_ID", None) or os.getenv("ICEMAKE_PHONE_NUMBER_ID") or getattr(settings, "META_PHONE_NUMBER_ID", None) or os.getenv("META_PHONE_NUMBER_ID")
-        meta_access_token = getattr(settings, "META_ACCESS_TOKEN", None) or os.getenv("META_ACCESS_TOKEN") or getattr(settings, "WHATSAPP_TOKEN", None) or os.getenv("WHATSAPP_TOKEN")
-
-        if meta_phone_id and meta_access_token:
-            meta_res = _send_meta_whatsapp_template(
-                to_phone=clean_eng,
-                template_name="icemake_df",
-                parameters=[
-                    ticket_no,
-                    city_state,
-                    cust_name,
-                    cust_phone,
-                    address,
-                    machine_model,
-                    machine_sr,
-                    issue_type,
-                    warranty_status
-                ]
-            )
-            if meta_res.get("success"):
-                print(f"🚨 [ENGINEER META WA ALERT SUCCESS]: Sent 'icemake_df' template to Engineer '{assigned_eng}' ({clean_eng}) for State '{city_state}' (Ticket #{ticket.ticket_number})")
-                return
-
-        from bot.services.whatsapp_service import send_whatsapp_message
-        wa_text = (
-            f"COMPLAINT NO: *{ticket_no}*\n"
-            f"STATE / CITY: *{city_state}*\n"
-            f"NAME: *{cust_name}*\n"
-            f"NUMBER: *{cust_phone}*\n"
-            f"ADDRESS: *{address}*\n"
-            f"MACHINE MODEL NO: *{machine_model}*\n"
-            f"MACHINE SERIAL NO: *{machine_sr}*\n"
-            f"TYPE OF COMPLAIN: *{issue_type}*\n"
-            f"WarrantyStatus: *{warranty_status}*\n\n"
-            f"Thank You!"
-        )
-        res = send_whatsapp_message(clean_eng, wa_text)
-        print(f"🚨 [ENGINEER WA ALERT SUCCESS]: Alert sent to Engineer '{assigned_eng}' ({clean_eng}) for Ticket #{ticket.ticket_number}. Response: {res}")
-    except Exception as e:
-        logger.error("[ENGINEER WA ERROR] Failed to send WhatsApp alert to engineer: %s", e)
+    print(f"[ICEMAKE V2 WA DEACTIVATED]: Engineer WhatsApp alert skipped for Ticket #{getattr(ticket, 'ticket_number', 'N/A')}")
+    return
 
 
 def _clean_model_or_serial(text: str) -> str:
