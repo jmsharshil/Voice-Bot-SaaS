@@ -1374,8 +1374,8 @@ def icemake_v2_webhook(request):
         Q(name__icontains="V2") & Q(name__icontains="Ice Make")
     ).first() or VoiceAgent.objects.filter(
         role_template__role_name__icontains="Ice Make Cold Room Support V2"
-    ).first() or VoiceAgent.objects.filter(id="1956ac12-6b24-4630-aba6-b5f6cc728290").first()
-    ice_v2_agent_id = str(ice_v2_agent.id) if ice_v2_agent else "1956ac12-6b24-4630-aba6-b5f6cc728290"
+    ).first()
+    ice_v2_agent_id = str(ice_v2_agent.id) if ice_v2_agent else None
 
     # Browser / health-check probe
     if request.method == "GET" and not any(request.GET.get(k) for k in ("To", "to", "From", "from", "phone", "call_id")):

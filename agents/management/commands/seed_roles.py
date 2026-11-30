@@ -1053,6 +1053,16 @@ Negative Constraints:
                 "Help customers register complaints about Chillers, Freezers, and Blast Freezers."
             ),
             "default_tone": "professional",
+        },
+        {
+            "role_name": "Ice Make Cold Room Support V2",
+            "description": "24x7 Female Breakdown & Serial-Number Verified Support Agent for ICEMAKE Refrigeration Ltd.",
+            "system_prompt_template": (
+                "You are a female customer support voice assistant for Ice Make Refrigeration Limited.\n"
+                "Always speak in a polite, professional female voice and use feminine verb forms in Hindi (e.g. सकती हूँ, करूँगी, समझ गई).\n"
+                "Register breakdown complaints with pincode verification and product serial number."
+            ),
+            "default_tone": "professional",
         }
     ]
 }
@@ -1104,79 +1114,125 @@ class Command(BaseCommand):
                     defaults=role
                 )
 
-        # ✅ Step 6: Auto-seed Raahi VoiceAgent for zero manual setup
+        # ✅ Step 6: Auto-seed VoiceAgents for zero manual setup
         owner = User.objects.filter(is_superuser=True).first() or User.objects.first()
         if owner:
+            # Auto-seed Raahi VoiceAgent
             role_tmpl = AgentRoleTemplate.objects.filter(role_name__icontains="Raahi").first()
             if role_tmpl:
-                agent, created = VoiceAgent.objects.get_or_create(
-                    role_template=role_tmpl,
-                    defaults={
-                        "id": "de8217df-9f46-4718-af5f-4f659b8a7514",
-                        "name": "Raahi - iiiEM Export Bot",
-                        "owner": owner,
-                        "industry": role_tmpl.industry,
-                        "company_name": "Triple i E M",
-                        "summary": "Voice agent Raahi for Triple i E M Export Import Training Institute.",
-                        "is_active": True
-                    }
+                agent = (
+                    VoiceAgent.objects.filter(id="de8217df-9f46-4718-af5f-4f659b8a7514").first()
+                    or VoiceAgent.objects.filter(name__icontains="Raahi").first()
+                    or VoiceAgent.objects.filter(role_template=role_tmpl).first()
                 )
-                if not created:
+                if agent:
                     agent.name = "Raahi - iiiEM Export Bot"
+                    agent.role_template = role_tmpl
                     agent.industry = role_tmpl.industry
                     agent.company_name = "Triple i E M"
                     agent.summary = "Voice agent Raahi for Triple i E M Export Import Training Institute."
                     agent.is_active = True
                     agent.save()
+                else:
+                    agent = VoiceAgent.objects.create(
+                        name="Raahi - iiiEM Export Bot",
+                        owner=owner,
+                        industry=role_tmpl.industry,
+                        role_template=role_tmpl,
+                        company_name="Triple i E M",
+                        summary="Voice agent Raahi for Triple i E M Export Import Training Institute.",
+                        is_active=True
+                    )
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Raahi seeded successfully (ID: {agent.id})"))
 
             # Auto-seed Priya Naavya.ai VoiceAgent
             priya_role = AgentRoleTemplate.objects.filter(role_name__icontains="Priya").first()
             if priya_role:
-                p_agent, p_created = VoiceAgent.objects.get_or_create(
-                    role_template=priya_role,
-                    defaults={
-                        "id": "b87c12de-3f45-4819-9c56-7a8d90123456",
-                        "name": "Priya - Naavya.ai MSME Bot",
-                        "owner": owner,
-                        "industry": priya_role.industry,
-                        "company_name": "Naavya.ai (JMS Tech)",
-                        "summary": "Voice agent Priya for Naavya.ai / JMS Tech Real Estate MSME AI Calling.",
-                        "is_active": True
-                    }
+                p_agent = (
+                    VoiceAgent.objects.filter(id="b87c12de-3f45-4819-9c56-7a8d90123456").first()
+                    or VoiceAgent.objects.filter(name__icontains="Priya").first()
+                    or VoiceAgent.objects.filter(role_template=priya_role).first()
                 )
-                if not p_created:
+                if p_agent:
                     p_agent.name = "Priya - Naavya.ai MSME Bot"
+                    p_agent.role_template = priya_role
                     p_agent.industry = priya_role.industry
                     p_agent.company_name = "Naavya.ai (JMS Tech)"
                     p_agent.summary = "Voice agent Priya for Naavya.ai / JMS Tech Real Estate MSME AI Calling."
                     p_agent.is_active = True
                     p_agent.save()
+                else:
+                    p_agent = VoiceAgent.objects.create(
+                        name="Priya - Naavya.ai MSME Bot",
+                        owner=owner,
+                        industry=priya_role.industry,
+                        role_template=priya_role,
+                        company_name="Naavya.ai (JMS Tech)",
+                        summary="Voice agent Priya for Naavya.ai / JMS Tech Real Estate MSME AI Calling.",
+                        is_active=True
+                    )
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Priya seeded successfully (ID: {p_agent.id})"))
 
-            # Auto-seed Ice Make VoiceAgent
-            ice_role = AgentRoleTemplate.objects.filter(role_name__icontains="Ice Make").first()
+            # Auto-seed Ice Make VoiceAgent (V1)
+            ice_role = AgentRoleTemplate.objects.filter(role_name="Ice Make Cold Room Support").first()
             if ice_role:
-                i_agent, i_created = VoiceAgent.objects.get_or_create(
-                    role_template=ice_role,
-                    defaults={
-                        "id": "5fe0fa32-9b47-4985-aa15-b3b041e6e15d",
-                        "name": "Ice Make Support Agent",
-                        "owner": owner,
-                        "industry": ice_role.industry,
-                        "company_name": "ICEMAKE Refrigeration Ltd.",
-                        "summary": "24x7 After-Hours Cold Room Support Agent that logs chiller and freezer complaints and registers tickets.",
-                        "is_active": True
-                    }
+                i_agent = (
+                    VoiceAgent.objects.filter(name__iexact="Ice Make Support Agent").first()
+                    or VoiceAgent.objects.filter(role_template=ice_role).exclude(name__icontains="V2").first()
+                    or VoiceAgent.objects.filter(name__icontains="Ice Make").exclude(name__icontains="V2").first()
                 )
-                if not i_created:
+                if i_agent:
                     i_agent.name = "Ice Make Support Agent"
+                    i_agent.role_template = ice_role
                     i_agent.industry = ice_role.industry
                     i_agent.company_name = "ICEMAKE Refrigeration Ltd."
                     i_agent.summary = "24x7 After-Hours Cold Room Support Agent that logs chiller and freezer complaints and registers tickets."
+                    i_agent.inbound_phone_number = "7971019486"
                     i_agent.is_active = True
                     i_agent.save()
+                else:
+                    i_agent = VoiceAgent.objects.create(
+                        name="Ice Make Support Agent",
+                        owner=owner,
+                        industry=ice_role.industry,
+                        role_template=ice_role,
+                        company_name="ICEMAKE Refrigeration Ltd.",
+                        summary="24x7 After-Hours Cold Room Support Agent that logs chiller and freezer complaints and registers tickets.",
+                        inbound_phone_number="7971019486",
+                        is_active=True
+                    )
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Ice Make seeded successfully (ID: {i_agent.id})"))
+
+            # Auto-seed Ice Make VoiceAgent V2
+            ice_v2_role = AgentRoleTemplate.objects.filter(role_name="Ice Make Cold Room Support V2").first()
+            if ice_v2_role:
+                # Find existing V2 agent dynamically by name or role on both local and live DBs
+                v2_agent = (
+                    VoiceAgent.objects.filter(name__iexact="Ice Make Support Agent V2").first()
+                    or VoiceAgent.objects.filter(role_template=ice_v2_role).first()
+                    or VoiceAgent.objects.filter(name__icontains="V2").filter(name__icontains="Ice Make").first()
+                )
+                if v2_agent:
+                    v2_agent.name = "Ice Make Support Agent V2"
+                    v2_agent.role_template = ice_v2_role
+                    v2_agent.industry = ice_v2_role.industry
+                    v2_agent.company_name = "Ice Make Refrigeration Limited"
+                    v2_agent.summary = "24x7 Customer Support Voice Agent that registers breakdown complaints with address verification and machine serial number."
+                    v2_agent.inbound_phone_number = "+917971019270"
+                    v2_agent.is_active = True
+                    v2_agent.save()
+                else:
+                    v2_agent = VoiceAgent.objects.create(
+                        name="Ice Make Support Agent V2",
+                        owner=owner,
+                        industry=ice_v2_role.industry,
+                        role_template=ice_v2_role,
+                        company_name="Ice Make Refrigeration Limited",
+                        summary="24x7 Customer Support Voice Agent that registers breakdown complaints with address verification and machine serial number.",
+                        inbound_phone_number="+917971019270",
+                        is_active=True
+                    )
+                self.stdout.write(self.style.SUCCESS(f"VoiceAgent Ice Make V2 seeded successfully (ID: {v2_agent.id})"))
 
         self.stdout.write(self.style.SUCCESS("Indian voices assigned & roles seeded successfully"))
     # def handle(self, *args, **kwargs):
