@@ -2875,26 +2875,25 @@ class VoiceBotConsumer(AsyncWebsocketConsumer):
                             ticket and ticket.conversation and ticket.conversation.agent and "v2" in ticket.conversation.agent.name.lower()
                         )
                         if is_v2:
-                            from icemake_v2_bot.strategy import (
-                                _append_to_google_sheet,
-                                _send_whatsapp_ticket_confirmation,
-                                _send_whatsapp_engineer_notification
-                            )
+                            if ticket:
+                                print(f"[ICEMAKE V2 POST-CALL SYNC]: Ticket #{ticket.ticket_number} logged. (WhatsApp notifications deactivated for V2)")
+                            else:
+                                print(f"[ICEMAKE POST-DISCONNECT SYNC]: No ticket found for conversation {conv_id}")
                         else:
                             from icemake_bot.strategy import (
                                 _append_to_google_sheet,
                                 _send_whatsapp_ticket_confirmation,
                                 _send_whatsapp_engineer_notification
                             )
-                        if ticket:
-                            print(f"[ICEMAKE POST-DISCONNECT SYNC]: Syncing Ticket #{ticket.ticket_number} (V2={is_v2}) & sending WhatsApp to Customer & Engineer...")
-                            _append_to_google_sheet(ticket)
-                            _send_whatsapp_ticket_confirmation(ticket)
-                            # ⏳ Pause 5.5s to comply with Meta / WASender rate limits
-                            time.sleep(5.5)
-                            _send_whatsapp_engineer_notification(ticket)
-                        else:
-                            print(f"[ICEMAKE POST-DISCONNECT SYNC]: No ticket found for conversation {conv_id}")
+                            if ticket:
+                                print(f"[ICEMAKE V1 POST-DISCONNECT SYNC]: Syncing Ticket #{ticket.ticket_number} & sending WhatsApp to Customer & Engineer...")
+                                _append_to_google_sheet(ticket)
+                                _send_whatsapp_ticket_confirmation(ticket)
+                                # ⏳ Pause 5.5s to comply with Meta / WASender rate limits
+                                time.sleep(5.5)
+                                _send_whatsapp_engineer_notification(ticket)
+                            else:
+                                print(f"[ICEMAKE POST-DISCONNECT SYNC]: No ticket found for conversation {conv_id}")
                     except Exception as e_sheet:
                         print(f"❌ Post-call Icemake sheet/whatsapp sync error: {e_sheet}")
 
