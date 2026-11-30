@@ -1114,54 +1114,63 @@ class Command(BaseCommand):
                     defaults=role
                 )
 
-        # ✅ Step 6: Auto-seed Raahi VoiceAgent for zero manual setup
+        # ✅ Step 6: Auto-seed VoiceAgents for zero manual setup
         owner = User.objects.filter(is_superuser=True).first() or User.objects.first()
         if owner:
+            # Auto-seed Raahi VoiceAgent
             role_tmpl = AgentRoleTemplate.objects.filter(role_name__icontains="Raahi").first()
             if role_tmpl:
-                agent, created = VoiceAgent.objects.get_or_create(
-                    role_template=role_tmpl,
-                    defaults={
-                        "id": "de8217df-9f46-4718-af5f-4f659b8a7514",
-                        "name": "Raahi - iiiEM Export Bot",
-                        "owner": owner,
-                        "industry": role_tmpl.industry,
-                        "company_name": "Triple i E M",
-                        "summary": "Voice agent Raahi for Triple i E M Export Import Training Institute.",
-                        "is_active": True
-                    }
+                agent = (
+                    VoiceAgent.objects.filter(id="de8217df-9f46-4718-af5f-4f659b8a7514").first()
+                    or VoiceAgent.objects.filter(name__icontains="Raahi").first()
+                    or VoiceAgent.objects.filter(role_template=role_tmpl).first()
                 )
-                if not created:
+                if agent:
                     agent.name = "Raahi - iiiEM Export Bot"
+                    agent.role_template = role_tmpl
                     agent.industry = role_tmpl.industry
                     agent.company_name = "Triple i E M"
                     agent.summary = "Voice agent Raahi for Triple i E M Export Import Training Institute."
                     agent.is_active = True
                     agent.save()
+                else:
+                    agent = VoiceAgent.objects.create(
+                        name="Raahi - iiiEM Export Bot",
+                        owner=owner,
+                        industry=role_tmpl.industry,
+                        role_template=role_tmpl,
+                        company_name="Triple i E M",
+                        summary="Voice agent Raahi for Triple i E M Export Import Training Institute.",
+                        is_active=True
+                    )
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Raahi seeded successfully (ID: {agent.id})"))
 
             # Auto-seed Priya Naavya.ai VoiceAgent
             priya_role = AgentRoleTemplate.objects.filter(role_name__icontains="Priya").first()
             if priya_role:
-                p_agent, p_created = VoiceAgent.objects.get_or_create(
-                    role_template=priya_role,
-                    defaults={
-                        "id": "b87c12de-3f45-4819-9c56-7a8d90123456",
-                        "name": "Priya - Naavya.ai MSME Bot",
-                        "owner": owner,
-                        "industry": priya_role.industry,
-                        "company_name": "Naavya.ai (JMS Tech)",
-                        "summary": "Voice agent Priya for Naavya.ai / JMS Tech Real Estate MSME AI Calling.",
-                        "is_active": True
-                    }
+                p_agent = (
+                    VoiceAgent.objects.filter(id="b87c12de-3f45-4819-9c56-7a8d90123456").first()
+                    or VoiceAgent.objects.filter(name__icontains="Priya").first()
+                    or VoiceAgent.objects.filter(role_template=priya_role).first()
                 )
-                if not p_created:
+                if p_agent:
                     p_agent.name = "Priya - Naavya.ai MSME Bot"
+                    p_agent.role_template = priya_role
                     p_agent.industry = priya_role.industry
                     p_agent.company_name = "Naavya.ai (JMS Tech)"
                     p_agent.summary = "Voice agent Priya for Naavya.ai / JMS Tech Real Estate MSME AI Calling."
                     p_agent.is_active = True
                     p_agent.save()
+                else:
+                    p_agent = VoiceAgent.objects.create(
+                        name="Priya - Naavya.ai MSME Bot",
+                        owner=owner,
+                        industry=priya_role.industry,
+                        role_template=priya_role,
+                        company_name="Naavya.ai (JMS Tech)",
+                        summary="Voice agent Priya for Naavya.ai / JMS Tech Real Estate MSME AI Calling.",
+                        is_active=True
+                    )
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Priya seeded successfully (ID: {p_agent.id})"))
 
             # Auto-seed Ice Make VoiceAgent (V1)
