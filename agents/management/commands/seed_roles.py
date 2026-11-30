@@ -1053,6 +1053,16 @@ Negative Constraints:
                 "Help customers register complaints about Chillers, Freezers, and Blast Freezers."
             ),
             "default_tone": "professional",
+        },
+        {
+            "role_name": "Ice Make Cold Room Support V2",
+            "description": "24x7 Female Breakdown & Serial-Number Verified Support Agent for ICEMAKE Refrigeration Ltd.",
+            "system_prompt_template": (
+                "You are a female customer support voice assistant for Ice Make Refrigeration Limited.\n"
+                "Always speak in a polite, professional female voice and use feminine verb forms in Hindi (e.g. सकती हूँ, करूँगी, समझ गई).\n"
+                "Register breakdown complaints with pincode verification and product serial number."
+            ),
+            "default_tone": "professional",
         }
     ]
 }
@@ -1154,29 +1164,66 @@ class Command(BaseCommand):
                     p_agent.save()
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Priya seeded successfully (ID: {p_agent.id})"))
 
-            # Auto-seed Ice Make VoiceAgent
-            ice_role = AgentRoleTemplate.objects.filter(role_name__icontains="Ice Make").first()
+            # Auto-seed Ice Make VoiceAgent (V1)
+            ice_role = AgentRoleTemplate.objects.filter(role_name="Ice Make Cold Room Support").first()
             if ice_role:
-                i_agent, i_created = VoiceAgent.objects.get_or_create(
-                    role_template=ice_role,
-                    defaults={
-                        "id": "5fe0fa32-9b47-4985-aa15-b3b041e6e15d",
-                        "name": "Ice Make Support Agent",
-                        "owner": owner,
-                        "industry": ice_role.industry,
-                        "company_name": "ICEMAKE Refrigeration Ltd.",
-                        "summary": "24x7 After-Hours Cold Room Support Agent that logs chiller and freezer complaints and registers tickets.",
-                        "is_active": True
-                    }
+                i_agent = (
+                    VoiceAgent.objects.filter(name__iexact="Ice Make Support Agent").first()
+                    or VoiceAgent.objects.filter(role_template=ice_role).exclude(name__icontains="V2").first()
+                    or VoiceAgent.objects.filter(name__icontains="Ice Make").exclude(name__icontains="V2").first()
                 )
-                if not i_created:
+                if i_agent:
                     i_agent.name = "Ice Make Support Agent"
+                    i_agent.role_template = ice_role
                     i_agent.industry = ice_role.industry
                     i_agent.company_name = "ICEMAKE Refrigeration Ltd."
                     i_agent.summary = "24x7 After-Hours Cold Room Support Agent that logs chiller and freezer complaints and registers tickets."
+                    i_agent.inbound_phone_number = "7971019486"
                     i_agent.is_active = True
                     i_agent.save()
+                else:
+                    i_agent = VoiceAgent.objects.create(
+                        name="Ice Make Support Agent",
+                        owner=owner,
+                        industry=ice_role.industry,
+                        role_template=ice_role,
+                        company_name="ICEMAKE Refrigeration Ltd.",
+                        summary="24x7 After-Hours Cold Room Support Agent that logs chiller and freezer complaints and registers tickets.",
+                        inbound_phone_number="7971019486",
+                        is_active=True
+                    )
                 self.stdout.write(self.style.SUCCESS(f"VoiceAgent Ice Make seeded successfully (ID: {i_agent.id})"))
+
+            # Auto-seed Ice Make VoiceAgent V2
+            ice_v2_role = AgentRoleTemplate.objects.filter(role_name="Ice Make Cold Room Support V2").first()
+            if ice_v2_role:
+                # Find existing V2 agent dynamically by name or role on both local and live DBs
+                v2_agent = (
+                    VoiceAgent.objects.filter(name__iexact="Ice Make Support Agent V2").first()
+                    or VoiceAgent.objects.filter(role_template=ice_v2_role).first()
+                    or VoiceAgent.objects.filter(name__icontains="V2").filter(name__icontains="Ice Make").first()
+                )
+                if v2_agent:
+                    v2_agent.name = "Ice Make Support Agent V2"
+                    v2_agent.role_template = ice_v2_role
+                    v2_agent.industry = ice_v2_role.industry
+                    v2_agent.company_name = "Ice Make Refrigeration Limited"
+                    v2_agent.summary = "24x7 Customer Support Voice Agent that registers breakdown complaints with address verification and machine serial number."
+                    v2_agent.inbound_phone_number = "+917971019270"
+                    v2_agent.is_active = True
+                    v2_agent.save()
+                else:
+                    v2_agent = VoiceAgent.objects.create(
+                        name="Ice Make Support Agent V2",
+                        owner=owner,
+                        industry=ice_v2_role.industry,
+                        role_template=ice_v2_role,
+                        company_name="Ice Make Refrigeration Limited",
+                        summary="24x7 Customer Support Voice Agent that registers breakdown complaints with address verification and machine serial number.",
+                        inbound_phone_number="+917971019270",
+                        is_active=True
+                    )
+                self.stdout.write(self.style.SUCCESS(f"VoiceAgent Ice Make V2 seeded successfully (ID: {v2_agent.id})"))
 
         self.stdout.write(self.style.SUCCESS("Indian voices assigned & roles seeded successfully"))
     # def handle(self, *args, **kwargs):

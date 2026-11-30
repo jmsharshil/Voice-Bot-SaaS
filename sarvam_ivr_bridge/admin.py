@@ -40,7 +40,7 @@ class IVRForwardedCallLogAdmin(admin.ModelAdmin):
         "call_start_time",
         "created_at",
     )
-    list_filter = ("match_status", "agent_config__ivr_provider_name", "disposition")
+    list_filter = ("match_status", "agent_config__sarvam_agent", "agent_config__ivr_provider_name", "disposition")
     search_fields = ("real_caller_number", "forwarded_did", "ivr_call_id")
     readonly_fields = ("created_at", "updated_at", "matched_at")
     actions = ["retry_correlation_matching"]
