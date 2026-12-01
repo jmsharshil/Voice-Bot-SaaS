@@ -34,6 +34,64 @@ def get_kylas_api_key():
     return k.strip() if k else ""
 
 
+def normalize_phone_e164(raw_val, dial_code=""):
+    """
+    Cleans and normalizes any phone number input (handling spaces, hyphens, parentheses,
+    leading 0s, 00 prefixes, or duplicated +91/91 country codes) into valid E.164 format.
+    Returns (normalized_phone_or_None, error_reason_or_None).
+    """
+    if raw_val is None:
+        return None, "Phone number is missing"
+    val_str = str(raw_val).strip()
+    if not val_str or val_str.lower() in ("none", "null", "nan"):
+        return None, "Phone number is empty"
+
+    dc_digits = "".join(ch for ch in str(dial_code or "") if ch.isdigit())
+    has_plus_in_val = val_str.startswith("+")
+    val_digits = "".join(ch for ch in val_str if ch.isdigit())
+
+    if not val_digits:
+        return None, f"No digits found in phone '{val_str}'"
+
+    # Handle international 00 prefix (e.g. 00919876543210 -> +919876543210)
+    if val_digits.startswith("00") and len(val_digits) > 10:
+        val_digits = val_digits[2:]
+        has_plus_in_val = True
+
+    if has_plus_in_val:
+        # Fix accidental +910XXXXXXXXXX (13 digits with trunk 0 after 91)
+        if val_digits.startswith("910") and len(val_digits) == 13:
+            val_digits = "91" + val_digits[3:]
+        full_digits = val_digits
+    elif dc_digits:
+        local_digits = val_digits.lstrip("0")
+        if dc_digits == "91":
+            # Only treat as already having country code if 12 digits starting with 91
+            # (protects valid 10-digit Indian numbers starting with 91, e.g. 9104142402)
+            if local_digits.startswith("91") and len(local_digits) == 12:
+                full_digits = local_digits
+            else:
+                full_digits = f"91{local_digits}"
+        else:
+            if local_digits.startswith(dc_digits) and len(local_digits) >= len(dc_digits) + 9:
+                full_digits = local_digits
+            else:
+                full_digits = f"{dc_digits}{local_digits}"
+    else:
+        stripped = val_digits.lstrip("0")
+        if len(stripped) == 10:
+            full_digits = f"91{stripped}"
+        elif stripped.startswith("91") and len(stripped) == 12:
+            full_digits = stripped
+        else:
+            full_digits = stripped
+
+    if len(full_digits) < 10 or len(full_digits) > 15:
+        return None, f"Invalid phone length ({len(full_digits)} digits) for raw input '{val_str}'"
+
+    return f"+{full_digits}", None
+
+
 class KylasService:
     """
     Service class for interacting with Kylas CRM REST APIs.
@@ -215,10 +273,16 @@ class KylasService:
             if resp.status_code in [200, 201]:
                 logger.info(f"✅ [KYLAS CRM] Successfully logged call for Lead #{lead_id} (Status {resp.status_code})")
                 # Automatically sync Lead Temperature (Hot/Warm/Cold) using the exact same value written in notes
+                temp_res = None
                 lead_temp_val = cdr_data.get("lead_temperature") or (cdr_data.get("analytics") or {}).get("lead_temperature")
                 if lead_temp_val:
-                    cls.update_lead_temperature(lead_id=lead_id, temperature=lead_temp_val, api_key=key)
-                return {"status": "success", "code": resp.status_code, "data": resp.json() if resp.text else {}}
+                    temp_res = cls.update_lead_temperature(lead_id=lead_id, temperature=lead_temp_val, api_key=key)
+                return {
+                    "status": "success",
+                    "code": resp.status_code,
+                    "data": resp.json() if resp.text else {},
+                    "temperature_sync": temp_res,
+                }
             else:
                 extra_hint = ""
                 if resp.status_code == 422:
@@ -415,13 +479,17 @@ class SarvamAgentService:
                 params.append(f"record_id={lead_id}")
             callback_url = f"{callback_url}?{'&'.join(params)}"
 
-        # Ensure phone number is E.164 formatted (with +91)
-        formatted_phone = str(phone_number).strip()
-        if not formatted_phone.startswith("+"):
-            if len(formatted_phone) == 10:
-                formatted_phone = f"+91{formatted_phone}"
-            elif not formatted_phone.startswith("+"):
-                formatted_phone = f"+{formatted_phone}"
+        # Ensure phone number is cleanly E.164 formatted (strips spaces/dashes/leading 0/duplicate 91)
+        normalized_phone, norm_err = normalize_phone_e164(phone_number)
+        if normalized_phone:
+            formatted_phone = normalized_phone
+        else:
+            formatted_phone = str(phone_number).strip()
+            if not formatted_phone.startswith("+"):
+                if len(formatted_phone) == 10:
+                    formatted_phone = f"+91{formatted_phone}"
+                elif formatted_phone:
+                    formatted_phone = f"+{formatted_phone}"
 
         customer_name = str(customer_name or "").strip()
         if not customer_name or customer_name.lower() in ["nan", "none", "null"]:
@@ -481,7 +549,47 @@ class SarvamAgentService:
 
         try:
             print(f"📤 [SARVAM API PAYLOAD SENT] to {formatted_phone}: user_name='{customer_name}' | agent_vars={agent_vars} | app_overrides={payload['app_config'].get('app_overrides')}")
-            response = requests.post(url, headers=cls.get_agent_headers(api_key), json=payload, timeout=10)
+
+            def _post_with_transient_retry(req_payload, max_attempts=3):
+                """Posts to Sarvam API with automatic short retry on transient 429/5xx/network errors."""
+                last_resp = None
+                last_exc = None
+                attempts_made = 0
+                for attempt_idx in range(1, max_attempts + 1):
+                    attempts_made = attempt_idx
+                    try:
+                        resp = requests.post(
+                            url,
+                            headers=cls.get_agent_headers(api_key),
+                            json=req_payload,
+                            timeout=12,
+                        )
+                        last_resp = resp
+                        if resp.status_code in (429, 500, 502, 503, 504) and attempt_idx < max_attempts:
+                            wait_sec = 1.0 if attempt_idx == 1 else 2.5
+                            logger.warning(
+                                f"⚠️ [SARVAM API TRANSIENT HTTP {resp.status_code}] for {formatted_phone} "
+                                f"(attempt {attempt_idx}/{max_attempts}). Retrying in {wait_sec}s..."
+                            )
+                            time.sleep(wait_sec)
+                            continue
+                        return resp, attempts_made
+                    except requests.exceptions.RequestException as req_exc:
+                        last_exc = req_exc
+                        if attempt_idx < max_attempts:
+                            wait_sec = 1.0 if attempt_idx == 1 else 2.5
+                            logger.warning(
+                                f"⚠️ [SARVAM API NETWORK/TIMEOUT] for {formatted_phone}: {req_exc} "
+                                f"(attempt {attempt_idx}/{max_attempts}). Retrying in {wait_sec}s..."
+                            )
+                            time.sleep(wait_sec)
+                            continue
+                        raise
+                if last_exc and last_resp is None:
+                    raise last_exc
+                return last_resp, attempts_made
+
+            response, attempts_used = _post_with_transient_retry(payload)
 
             # Self-healing fallback 1: If Sarvam rejects undeclared variables with 422,
             # parse the rejected variable names and retry with ONLY the valid variables kept!
@@ -507,7 +615,7 @@ class SarvamAgentService:
                         retry_payload = dict(payload)
                         retry_payload["app_config"] = dict(payload["app_config"])
                         retry_payload["app_config"]["agent_variables"] = cleaned_vars
-                        response = requests.post(url, headers=cls.get_agent_headers(api_key), json=retry_payload, timeout=10)
+                        response, _ = _post_with_transient_retry(retry_payload, max_attempts=2)
 
                 # Fallback: If 422 still persists and app_overrides was included, retry without app_overrides
                 if response.status_code == 422 and "app_overrides" in payload.get("app_config", {}):
@@ -515,7 +623,7 @@ class SarvamAgentService:
                     no_overrides_payload = dict(payload)
                     no_overrides_payload["app_config"] = dict(payload["app_config"])
                     no_overrides_payload["app_config"].pop("app_overrides", None)
-                    response = requests.post(url, headers=cls.get_agent_headers(api_key), json=no_overrides_payload, timeout=10)
+                    response, _ = _post_with_transient_retry(no_overrides_payload, max_attempts=2)
 
                 # Self-healing fallback 2: If still 422 or parsing failed, retry with user_name only
                 if response.status_code == 422:
@@ -524,7 +632,7 @@ class SarvamAgentService:
                     fallback_payload["app_config"] = dict(payload["app_config"])
                     fallback_payload["app_config"].pop("app_overrides", None)
                     fallback_payload["app_config"]["agent_variables"] = {"user_name": customer_name}
-                    response = requests.post(url, headers=cls.get_agent_headers(api_key), json=fallback_payload, timeout=10)
+                    response, _ = _post_with_transient_retry(fallback_payload, max_attempts=2)
 
                 # Self-healing fallback 3: If STILL 422, retry with empty agent_variables {}
                 if response.status_code == 422:
@@ -533,14 +641,30 @@ class SarvamAgentService:
                     empty_payload["app_config"] = dict(payload["app_config"])
                     empty_payload["app_config"].pop("app_overrides", None)
                     empty_payload["app_config"]["agent_variables"] = {}
-                    response = requests.post(url, headers=cls.get_agent_headers(api_key), json=empty_payload, timeout=10)
+                    response, _ = _post_with_transient_retry(empty_payload, max_attempts=2)
 
             logger.info(f"✅ [SARVAM AGENT API] Call initiated for {formatted_phone} via agent '{sarvam_agent.name if sarvam_agent else 'default'}'. Status: {response.status_code}")
             print(f"📥 [SARVAM AGENT API RESPONSE]: Status {response.status_code} | Body: {response.text}")
-            return response.json()
+
+            try:
+                parsed_resp = response.json()
+                if not isinstance(parsed_resp, dict):
+                    parsed_resp = {"raw": parsed_resp}
+            except Exception:
+                parsed_resp = {"raw_body": (response.text or "")[:500]}
+
+            parsed_resp["_http_status"] = response.status_code
+            parsed_resp["_attempts"] = attempts_used
+            if response.status_code >= 400 and "error" not in parsed_resp:
+                parsed_resp["error"] = (
+                    parsed_resp.get("message")
+                    or parsed_resp.get("detail")
+                    or f"HTTP {response.status_code}: {(response.text or '')[:300]}"
+                )
+            return parsed_resp
         except Exception as e:
             logger.error(f"❌ [SARVAM AGENT API ERROR] Failed to trigger call for {formatted_phone}: {e}")
-            return {"error": str(e)}
+            return {"error": str(e), "_http_status": 0, "_attempts": 3}
 
     @classmethod
     def list_interactions(cls, start_datetime: str = None, end_datetime: str = None, page_size: int = 100, sarvam_agent=None):
