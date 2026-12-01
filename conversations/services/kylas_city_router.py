@@ -3,6 +3,39 @@ from conversations.models import KylasCityAgentMapping, KylasWebhookConfig, Sarv
 
 logger = logging.getLogger(__name__)
 
+# Common Indian city spelling aliases so minor naming differences in Kylas/Facebook never miss a mapping
+CITY_ALIASES = {
+    "bangalore": {"bangalore", "bengaluru", "blr"},
+    "bengaluru": {"bangalore", "bengaluru", "blr"},
+    "vadodara": {"vadodara", "baroda"},
+    "baroda": {"vadodara", "baroda"},
+    "mumbai": {"mumbai", "bombay", "navi mumbai"},
+    "bombay": {"mumbai", "bombay"},
+    "kolkata": {"kolkata", "calcutta"},
+    "calcutta": {"kolkata", "calcutta"},
+    "pune": {"pune", "poona"},
+    "poona": {"pune", "poona"},
+    "ahmedabad": {"ahmedabad", "amdavad", "ahm"},
+    "amdavad": {"ahmedabad", "amdavad"},
+    "chennai": {"chennai", "madras"},
+    "madras": {"chennai", "madras"},
+    "gurugram": {"gurugram", "gurgaon"},
+    "gurgaon": {"gurugram", "gurgaon"},
+    "kochi": {"kochi", "cochin"},
+    "cochin": {"kochi", "cochin"},
+    "mysuru": {"mysuru", "mysore"},
+    "mysore": {"mysuru", "mysore"},
+    "thiruvananthapuram": {"thiruvananthapuram", "trivandrum"},
+    "trivandrum": {"thiruvananthapuram", "trivandrum"},
+}
+
+
+def _expand_city_tokens(raw_token: str) -> set:
+    t = raw_token.strip().lower()
+    if not t:
+        return set()
+    return CITY_ALIASES.get(t, {t})
+
 
 def extract_target_center(raw_data):
     """
@@ -98,9 +131,13 @@ def resolve_agent_by_city(raw_data, fallback_agent=None):
                 for c in mapping.city_name.replace("/", ",").split(",")
                 if c.strip()
             ]
-            for token in city_tokens:
-                # Match: e.g. token 'rajkot' in 'rajkot' or 'iiiem rajkot'
-                if token == target_clean or token in target_clean or target_clean in token:
+            expanded_tokens = set()
+            for ct in city_tokens:
+                expanded_tokens.update(_expand_city_tokens(ct))
+
+            for token in expanded_tokens:
+                # Match: e.g. token 'rajkot' in 'rajkot' or 'iiiem rajkot', or alias 'bengaluru' == 'bangalore'
+                if token == target_clean or (len(token) >= 3 and token in target_clean) or (len(target_clean) >= 3 and target_clean in token):
                     matched_mapping = mapping
                     break
             if matched_mapping:

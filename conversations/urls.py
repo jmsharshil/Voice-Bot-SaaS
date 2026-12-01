@@ -22,7 +22,12 @@ from .views import (
     dashboard_ai_copilot_api,
     daily_summary_config_api, daily_summary_send_test_api,
 )
-from .incoming_webhooks import incoming_trigger_webhook
+from .incoming_webhooks import (
+    incoming_trigger_webhook,
+    kylas_webhook_audit_api,
+    kylas_webhook_audit_export_api,
+    kylas_webhook_reconcile_api,
+)
 from .tata_webhooks import tata_smartflo_call_start_webhook
 from .react_api import react_trigger_call_api
 from django.urls import path, re_path
@@ -40,6 +45,14 @@ urlpatterns = [
     path("api/webhook/trigger-call/", incoming_trigger_webhook),
     path("api/webhook/trigger-call/<slug:agent_slug>/", incoming_trigger_webhook),
     path("api/webhook/trigger-call/agent/<int:agent_id>/", incoming_trigger_webhook),
+
+    # ── KYLAS WEBHOOK AUDIT, CLIENT PROOF EXPORT & RECONCILIATION APIs ─
+    path("kylas/webhook-audit/", kylas_webhook_audit_api, name="kylas-webhook-audit"),
+    path("kylas/webhook-audit/export/", kylas_webhook_audit_export_api, name="kylas-webhook-audit-export"),
+    path("kylas/webhook-audit/reconcile/", kylas_webhook_reconcile_api, name="kylas-webhook-reconcile"),
+    path("api/kylas/webhook-audit/", kylas_webhook_audit_api),
+    path("api/kylas/webhook-audit/export/", kylas_webhook_audit_export_api),
+    path("api/kylas/webhook-audit/reconcile/", kylas_webhook_reconcile_api),
 
     # ── DEDICATED REACT OUTBOUND CALL TRIGGER API ─────────────────────
     path("sarvam/react-trigger-call/", react_trigger_call_api, name="react-trigger-call-default"),

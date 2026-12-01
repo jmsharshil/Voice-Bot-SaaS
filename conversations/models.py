@@ -760,6 +760,128 @@ class KylasWebhookConfig(models.Model):
         verbose_name_plural = "Kylas Webhook Calling Control"
 
 
+class KylasWebhookLeadAudit(models.Model):
+    """
+    Complete end-to-end audit log for EVERY incoming Kylas / third-party webhook lead.
+    Tracks:
+      1. Exact receipt proof (timestamp, Lead ID, raw phone, normalized phone, campaign/city, raw JSON payload)
+      2. Call trigger proof (TRIGGERED, SKIPPED, BLOCKED, FAILED + exact reason + Sarvam attempt_id & response)
+      3. Call connection outcome (DIALING, CONNECTED, NO_ANSWER, BUSY, REJECTED, FAILED, NOT_TRIGGERED)
+      4. Post-call Kylas CRM sync proof (SUCCESS / ERROR + Kylas call log ID + Lead temperature sync)
+    """
+    TRIGGER_STATUS_CHOICES = [
+        ("RECEIVED", "Received (Processing)"),
+        ("TRIGGERED", "Call Triggered"),
+        ("SKIPPED", "Skipped (City / Config Rule)"),
+        ("BLOCKED", "Blocked (Invalid Phone / No Minutes / No Agent)"),
+        ("FAILED", "Failed (Sarvam API Error)"),
+    ]
+
+    CALL_OUTCOME_CHOICES = [
+        ("NOT_TRIGGERED", "Not Triggered"),
+        ("DIALING", "Dialing / Awaiting CDR"),
+        ("CONNECTED", "Connected (Answered)"),
+        ("NO_ANSWER", "Not Connected (No Answer)"),
+        ("BUSY", "Not Connected (Busy)"),
+        ("REJECTED", "Not Connected (Rejected / Declined)"),
+        ("FAILED", "Call Failed"),
+    ]
+
+    KYLAS_PUSH_CHOICES = [
+        ("PENDING", "Pending"),
+        ("NOT_APPLICABLE", "Not Applicable"),
+        ("SUCCESS", "Pushed to Kylas"),
+        ("ERROR", "Kylas Push Error"),
+        ("SKIPPED", "Skipped"),
+    ]
+
+    # 1. Webhook Receipt Details
+    received_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    webhook_event = models.CharField(max_length=100, blank=True, default="")
+    webhook_event_id = models.CharField(max_length=150, blank=True, default="", db_index=True)
+    crm_lead_id = models.CharField(max_length=100, blank=True, default="", db_index=True)
+    candidate_name = models.CharField(max_length=255, blank=True, default="")
+    raw_phone = models.CharField(max_length=100, blank=True, default="")
+    normalized_phone = models.CharField(max_length=50, blank=True, default="", db_index=True)
+    campaign_name = models.CharField(max_length=255, blank=True, default="")
+    lead_city = models.CharField(max_length=255, blank=True, default="")
+    detected_city = models.CharField(max_length=255, blank=True, default="", db_index=True)
+    routing_source = models.CharField(max_length=100, blank=True, default="")
+    routed_agent = models.ForeignKey(
+        SarvamAgent,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="kylas_webhook_audits",
+    )
+    raw_payload = models.JSONField(default=dict, blank=True)
+
+    # 2. Outbound Call Trigger Proof
+    trigger_status = models.CharField(
+        max_length=30,
+        choices=TRIGGER_STATUS_CHOICES,
+        default="RECEIVED",
+        db_index=True,
+    )
+    trigger_reason = models.TextField(blank=True, default="")
+    trigger_attempts = models.IntegerField(default=0)
+    sarvam_attempt_id = models.CharField(max_length=150, blank=True, default="", db_index=True)
+    sarvam_http_status = models.IntegerField(null=True, blank=True)
+    sarvam_response = models.JSONField(default=dict, blank=True)
+    call_record = models.ForeignKey(
+        SarvamCallRecord,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="kylas_webhook_audits",
+    )
+
+    # 3. Call Connection / CDR Outcome Proof
+    call_outcome_status = models.CharField(
+        max_length=30,
+        choices=CALL_OUTCOME_CHOICES,
+        default="NOT_TRIGGERED",
+        db_index=True,
+    )
+    cdr_received = models.BooleanField(default=False, db_index=True)
+    cdr_received_at = models.DateTimeField(null=True, blank=True)
+    interaction_id = models.CharField(max_length=200, blank=True, default="", db_index=True)
+    call_duration_seconds = models.FloatField(default=0.0)
+    lead_temperature = models.CharField(max_length=50, blank=True, default="")
+    call_summary = models.TextField(blank=True, default="")
+    recording_url = models.TextField(blank=True, default="")
+
+    # 4. Kylas CRM Post-Call Sync Proof
+    kylas_push_status = models.CharField(
+        max_length=30,
+        choices=KYLAS_PUSH_CHOICES,
+        default="PENDING",
+        db_index=True,
+    )
+    kylas_call_log_id = models.CharField(max_length=100, blank=True, default="")
+    kylas_push_error = models.TextField(blank=True, default="")
+    kylas_temp_sync_status = models.CharField(max_length=100, blank=True, default="")
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def was_call_triggered(self):
+        return self.trigger_status == "TRIGGERED"
+
+    def __str__(self):
+        phone_disp = self.normalized_phone or self.raw_phone or "No Phone"
+        return f"Lead #{self.crm_lead_id or 'N/A'} | {self.candidate_name or 'Unknown'} ({phone_disp}) - {self.trigger_status} / {self.call_outcome_status}"
+
+    class Meta:
+        verbose_name = "Kylas Webhook Lead Audit"
+        verbose_name_plural = "Kylas Webhook Lead Audits"
+        ordering = ["-received_at"]
+        indexes = [
+            models.Index(fields=["received_at", "trigger_status"]),
+            models.Index(fields=["received_at", "call_outcome_status"]),
+        ]
+
+
 class DailyCampaignSummaryConfig(models.Model):
     """
     Configuration for automated daily campaign and telephony summary emails.

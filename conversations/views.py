@@ -1529,7 +1529,7 @@ def sarvam_cdr_webhook(request):
         # ✅ Extract call timing fields
         call_start_time = raw_data.get("call_start_time") or raw_data.get("started_at") or raw_data.get("timestamp")
         call_end_time = raw_data.get("call_end_time") or raw_data.get("ended_at")
-        call_length = float(raw_data.get("call_length") or raw_data.get("duration_in_seconds") or raw_data.get("duration") or raw_data.get("call_duration") or 0)
+        call_length = float(raw_data.get("call_length") or raw_data.get("call_duration_seconds") or raw_data.get("duration_in_seconds") or raw_data.get("duration") or raw_data.get("call_duration") or 0)
 
         # ✅ Parse conversation_log into a readable transcript string
         conversation_log = raw_data.get("conversation_log") or []
@@ -1925,11 +1925,13 @@ def sarvam_cdr_webhook(request):
         # 2. Comprehensive duration extraction from all possible Sarvam payload locations
         raw_dur = 0.0
         for dur_val in [
+            raw_data.get("call_duration_seconds"),
             raw_data.get("duration_in_seconds"),
             raw_data.get("duration"),
             raw_data.get("call_duration"),
             raw_data.get("call_length"),
             raw_data.get("duration_seconds"),
+            call_obj.get("call_duration_seconds"),
             call_obj.get("duration_in_seconds"),
             call_obj.get("duration"),
             call_obj.get("call_duration"),
@@ -2246,15 +2248,110 @@ def sarvam_cdr_webhook(request):
                         if m:
                             lead_temp = m.group(1)
 
-                    if lead_temp:
+                    temp_res = kylas_res.get("temperature_sync") if isinstance(kylas_res, dict) else None
+                    if lead_temp and not temp_res:
                         print(f"🌡️ [KYLAS CRM] Updating Lead #{crm_lead_id} Temperature to '{lead_temp}'...")
                         temp_res = KylasService.update_lead_temperature(lead_id=crm_lead_id, temperature=lead_temp)
                         print(f"🌡️ [KYLAS CRM] Temperature update result: {temp_res}")
-                        if isinstance(rec.summary, dict):
-                            rec.summary["kylas_temperature_sync"] = temp_res
-                            rec.save(update_fields=["summary"])
+                    if temp_res and isinstance(rec.summary, dict):
+                        rec.summary["kylas_temperature_sync"] = temp_res
+                        rec.save(update_fields=["summary"])
+
+                    # ✅ UPDATE KYLAS WEBHOOK LEAD AUDIT WITH FULL CDR & KYLAS PUSH PROOF
+                    try:
+                        from conversations.models import KylasWebhookLeadAudit
+                        from django.utils import timezone as _tz
+                        audit_obj = KylasWebhookLeadAudit.objects.filter(call_record=rec).order_by("-received_at").first()
+                        if not audit_obj and isinstance(rec.summary, dict) and rec.summary.get("kylas_audit_id"):
+                            audit_obj = KylasWebhookLeadAudit.objects.filter(id=rec.summary["kylas_audit_id"]).first()
+                        if not audit_obj and rec.attempt_id:
+                            audit_obj = KylasWebhookLeadAudit.objects.filter(sarvam_attempt_id=rec.attempt_id).order_by("-received_at").first()
+                        if not audit_obj and crm_lead_id:
+                            audit_obj = KylasWebhookLeadAudit.objects.filter(
+                                crm_lead_id=str(crm_lead_id),
+                                trigger_status="TRIGGERED",
+                            ).order_by("-received_at").first()
+
+                        if audit_obj:
+                            dur_val = float(rec.duration_seconds or 0.0)
+                            raw_out = str(
+                                raw_data.get("call_outcome")
+                                or raw_data.get("call_disposition")
+                                or raw_data.get("status")
+                                or rec.status
+                                or ""
+                            ).lower()
+                            if dur_val > 0:
+                                outcome_bucket = "CONNECTED"
+                            elif "busy" in raw_out:
+                                outcome_bucket = "BUSY"
+                            elif "reject" in raw_out or "decline" in raw_out:
+                                outcome_bucket = "REJECTED"
+                            elif "fail" in raw_out or "error" in raw_out or "invalid" in raw_out:
+                                outcome_bucket = "FAILED"
+                            else:
+                                outcome_bucket = "NO_ANSWER"
+
+                            audit_obj.call_record = rec
+                            audit_obj.cdr_received = True
+                            audit_obj.cdr_received_at = _tz.now()
+                            audit_obj.interaction_id = str(rec.interaction_id or interaction_id or audit_obj.interaction_id or "")[:200]
+                            audit_obj.call_duration_seconds = dur_val
+                            audit_obj.call_outcome_status = outcome_bucket
+                            if lead_temp:
+                                audit_obj.lead_temperature = str(lead_temp)[:50]
+                            if raw_data.get("call_summary"):
+                                audit_obj.call_summary = str(raw_data.get("call_summary"))
+                            if rec.audio_url or recording_url:
+                                audit_obj.recording_url = str(rec.audio_url or recording_url)
+
+                            if isinstance(kylas_res, dict) and kylas_res.get("status") == "success":
+                                audit_obj.kylas_push_status = "SUCCESS"
+                                k_data = kylas_res.get("data") or {}
+                                if isinstance(k_data, dict) and k_data.get("id"):
+                                    audit_obj.kylas_call_log_id = str(k_data.get("id"))
+                                audit_obj.kylas_push_error = ""
+                            else:
+                                audit_obj.kylas_push_status = "ERROR"
+                                audit_obj.kylas_push_error = str(
+                                    (kylas_res or {}).get("hint")
+                                    or (kylas_res or {}).get("response")
+                                    or (kylas_res or {}).get("message")
+                                    or kylas_res
+                                )[:1000]
+
+                            if isinstance(temp_res, dict):
+                                if temp_res.get("status") == "success":
+                                    audit_obj.kylas_temp_sync_status = f"SUCCESS ({temp_res.get('temperature', lead_temp)})"
+                                else:
+                                    audit_obj.kylas_temp_sync_status = f"{str(temp_res.get('status') or 'ERROR').upper()}: {str(temp_res.get('message') or temp_res.get('code') or '')[:60]}"
+                            audit_obj.save()
+                            print(f"🧾 [KYLAS AUDIT UPDATED]: Audit #{audit_obj.id} -> Outcome={outcome_bucket}, Duration={dur_val}s, KylasPush={audit_obj.kylas_push_status}")
+                    except Exception as audit_err:
+                        print(f"⚠️ [KYLAS AUDIT UPDATE ERROR]: {audit_err}")
                 else:
                     print(f"ℹ️ [KYLAS CRM SKIPPED]: Call #{rec.id} is an internal/dashboard call (call_type: {rec.call_type}). Skipping third-party push.")
+                    # Still sync audit record if one exists without a crm_lead_id (e.g. generic third-party webhook)
+                    try:
+                        from conversations.models import KylasWebhookLeadAudit
+                        from django.utils import timezone as _tz
+                        audit_obj = KylasWebhookLeadAudit.objects.filter(call_record=rec).order_by("-received_at").first()
+                        if audit_obj:
+                            dur_val = float(rec.duration_seconds or 0.0)
+                            audit_obj.cdr_received = True
+                            audit_obj.cdr_received_at = _tz.now()
+                            audit_obj.interaction_id = str(rec.interaction_id or interaction_id or "")[:200]
+                            audit_obj.call_duration_seconds = dur_val
+                            audit_obj.call_outcome_status = "CONNECTED" if dur_val > 0 else "NO_ANSWER"
+                            audit_obj.kylas_push_status = "SKIPPED"
+                            audit_obj.kylas_push_error = "No crm_lead_id on webhook payload"
+                            if raw_data.get("call_summary"):
+                                audit_obj.call_summary = str(raw_data.get("call_summary"))
+                            if rec.audio_url or recording_url:
+                                audit_obj.recording_url = str(rec.audio_url or recording_url)
+                            audit_obj.save()
+                    except Exception:
+                        pass
         except Exception as k_err:
             print(f"⚠️ [KYLAS CRM DISPATCH ERROR]: {k_err}")
 
@@ -2331,6 +2428,11 @@ def sarvam_cdr_webhook(request):
                                     ShreyasCallLead.objects.filter(
                                         Q(sarvam_call_record=r) | Q(interaction_id=r.interaction_id)
                                     ).update(audio_url=final_url)
+                                except Exception:
+                                    pass
+                                try:
+                                    from conversations.models import KylasWebhookLeadAudit
+                                    KylasWebhookLeadAudit.objects.filter(call_record=r).update(recording_url=final_url)
                                 except Exception:
                                     pass
                                 print(f"✅ [RECORDING RETRY] Got recording for record #{record_id} on attempt {attempt}! Saved: {final_url[:80]}")
