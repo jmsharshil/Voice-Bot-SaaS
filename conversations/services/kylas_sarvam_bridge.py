@@ -306,12 +306,18 @@ class KylasService:
     @classmethod
     def update_lead_temperature(cls, lead_id: int, temperature: str, api_key: str = None):
         """
-        Updates the Lead Temperature (internally named 'companyEmployees' in Kylas CRM)
-        using the Kylas Lead Update API (PUT /v1/leads/{lead_id}/).
+        Updates the Lead Temperature (internally named 'companyEmployees' in Kylas CRM).
         IDs:
             HOT  -> 1444375
             WARM -> 1444376
             COLD -> 1444377
+
+        Strategy (prevents Kylas HTTP 400 code '000000' workflow race-condition & read-only field errors):
+          1. Primary: Surgical RFC 6902 JSON Patch (PATCH /v1/leads/{id}/ with application/json-patch+json)
+             updating ONLY /companyEmployees so it never conflicts with Kylas workflows or read-only fields.
+          2. Fallback: Clean GET + PUT /v1/leads/{id}/ with all read-only/system fields stripped.
+          3. Auto-Retry: If Kylas returns transient HTTP 400 (code 000000) / 409 / 5xx right after a Call Log
+             triggers a Kylas internal workflow (e.g. 'Pipeline Stage Move Assigned'), wait 1.5s and retry cleanly.
         """
         if not lead_id or not temperature:
             return {"status": "skipped", "message": "Missing lead_id or temperature"}
@@ -337,35 +343,93 @@ class KylasService:
         if not key:
             return {"status": "error", "message": "KYLAS_API_KEY not set"}
 
-        try:
-            url = f"{KYLAS_API_BASE_URL.rstrip('/')}/leads/{lead_id}/"
-            # 1. Fetch current lead object to perform a clean update with required fields
+        url = f"{KYLAS_API_BASE_URL.rstrip('/')}/leads/{lead_id}/"
+        patch_headers = {
+            "api-key": key,
+            "Content-Type": "application/json-patch+json",
+            "Accept": "application/json",
+        }
+        readonly_fields = [
+            "id", "createdAt", "updatedAt", "createdBy", "updatedBy", "recordActions",
+            "metaData", "latestActivityCreatedAt", "createdViaId", "createdViaName",
+            "createdViaType", "updatedViaId", "updatedViaName", "updatedViaType",
+            "score", "aging", "actualClosureDate", "taskDueOn", "meetingScheduledOn",
+            "convertedAt", "convertedBy", "conversionAssociation", "conversionAssociations",
+            "isNew", "importedBy",
+        ]
+
+        def _try_json_patch():
+            # RFC 6902 'add' sets or replaces /companyEmployees cleanly even when previously null/absent
+            patch_payload = [{"op": "add", "path": "/companyEmployees", "value": temp_id}]
+            r = requests.patch(url, json=patch_payload, headers=patch_headers, timeout=10)
+            if r.status_code in (400, 422):
+                # Also try 'replace' in case endpoint requires replace when key exists
+                r2 = requests.patch(
+                    url,
+                    json=[{"op": "replace", "path": "/companyEmployees", "value": temp_id}],
+                    headers=patch_headers,
+                    timeout=10,
+                )
+                if r2.status_code in (200, 201):
+                    return r2
+            return r
+
+        def _try_clean_put():
             get_resp = requests.get(url, headers=cls.get_headers(key), timeout=8)
             if get_resp.status_code != 200:
-                logger.error(f"❌ [KYLAS CRM TEMP UPDATE]: Could not fetch Lead #{lead_id} (HTTP {get_resp.status_code})")
-                return {"status": "error", "code": get_resp.status_code, "response": get_resp.text}
-
+                return get_resp
             lead_data = get_resp.json()
-            # 2. Strip read-only audit fields
-            readonly_fields = [
-                'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'recordActions',
-                'metaData', 'latestActivityCreatedAt', 'createdViaId', 'createdViaName',
-                'createdViaType', 'updatedViaId', 'updatedViaName', 'updatedViaType', 'score', 'aging'
-            ]
             for rf in readonly_fields:
                 lead_data.pop(rf, None)
+            # Remove any null-only keys that Kylas rejects on PUT
+            lead_data = {k: v for k, v in lead_data.items() if v is not None}
+            lead_data["companyEmployees"] = temp_id
+            return requests.put(url, json=lead_data, headers=cls.get_headers(key), timeout=10)
 
-            # 3. Assign companyEmployees to temperature ID
-            lead_data['companyEmployees'] = temp_id
-
+        try:
             logger.info(f"📤 [KYLAS CRM] Updating Lead #{lead_id} Temperature to '{temperature}' (companyEmployees: {temp_id})...")
-            resp = requests.put(url, json=lead_data, headers=cls.get_headers(key), timeout=10)
-            if resp.status_code in [200, 201]:
-                logger.info(f"✅ [KYLAS CRM] Successfully updated Lead #{lead_id} Temperature to '{temperature}' (ID: {temp_id})")
-                return {"status": "success", "temperature": temperature, "temp_id": temp_id}
-            else:
-                logger.error(f"❌ [KYLAS CRM TEMP UPDATE ERROR]: HTTP {resp.status_code} - {resp.text}")
-                return {"status": "error", "code": resp.status_code, "response": resp.text}
+            last_resp = None
+
+            for attempt in range(1, 3):
+                # 1. Try surgical PATCH first (does not overwrite workflow-updated fields)
+                resp = _try_json_patch()
+                last_resp = resp
+                if resp.status_code in (200, 201):
+                    logger.info(
+                        f"✅ [KYLAS CRM] Successfully updated Lead #{lead_id} Temperature to '{temperature}' "
+                        f"(ID: {temp_id}) via PATCH (attempt {attempt})"
+                    )
+                    return {"status": "success", "temperature": temperature, "temp_id": temp_id, "method": "PATCH"}
+
+                # Stop immediately if lead doesn't exist (404) or auth error (401/403)
+                if resp.status_code in (401, 403, 404):
+                    break
+
+                # 2. Fallback to clean GET + PUT
+                put_resp = _try_clean_put()
+                last_resp = put_resp
+                if put_resp.status_code in (200, 201):
+                    logger.info(
+                        f"✅ [KYLAS CRM] Successfully updated Lead #{lead_id} Temperature to '{temperature}' "
+                        f"(ID: {temp_id}) via PUT (attempt {attempt})"
+                    )
+                    return {"status": "success", "temperature": temperature, "temp_id": temp_id, "method": "PUT"}
+
+                if put_resp.status_code in (401, 403, 404):
+                    break
+
+                # 3. Transient Kylas workflow lock / 000000 race condition -> brief wait & retry once
+                if attempt < 2 and (put_resp.status_code in (400, 409, 429, 500, 502, 503, 504)):
+                    logger.warning(
+                        f"⚠️ [KYLAS CRM TEMP UPDATE]: HTTP {put_resp.status_code} on Lead #{lead_id} "
+                        f"(possible Kylas workflow lock right after Call Log). Retrying in 1.5s..."
+                    )
+                    time.sleep(1.5)
+
+            code = last_resp.status_code if last_resp is not None else 0
+            body = last_resp.text if last_resp is not None else ""
+            logger.error(f"❌ [KYLAS CRM TEMP UPDATE ERROR]: HTTP {code} - {body}")
+            return {"status": "error", "code": code, "response": body}
         except Exception as e:
             logger.error(f"❌ [KYLAS CRM TEMP UPDATE EXCEPTION]: {e}", exc_info=True)
             return {"status": "error", "message": str(e)}
