@@ -125,10 +125,18 @@ def test_send_whatsapp_api(request, agent_slug=None):
             "error": f"Agent '{agent.name}' does not have WhatsApp configuration. Please add AgentWhatsAppConfig in admin."
         }, status=400)
 
+    from .services.crypto import SecretEncryptionError
+    try:
+        decrypted_access_token = config.get_decrypted_access_token()
+        decrypted_app_secret = config.get_decrypted_app_secret()
+    except SecretEncryptionError as crypto_err:
+        return Response({"success": False, "error": str(crypto_err)}, status=500)
+
     client = MetaWhatsAppClient(
         phone_number_id=config.phone_number_id,
-        access_token=config.access_token,
-        api_version=config.api_version
+        access_token=decrypted_access_token,
+        api_version=config.api_version,
+        app_secret=decrypted_app_secret,
     )
 
     template_obj = config.templates.filter(template_name=template_name).first()

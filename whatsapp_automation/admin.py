@@ -1,6 +1,137 @@
+from django import forms
 from django.contrib import admin
 from django.utils.html import format_html
 from .models import AgentWhatsAppConfig, WhatsAppTemplate, WhatsAppRule, WhatsAppMessageLog
+from .services.crypto import encrypt_secret, is_encrypted_value, SecretEncryptionError
+
+
+class AgentWhatsAppConfigAdminForm(forms.ModelForm):
+    """
+    Write-only secure form for AgentWhatsAppConfig.
+    - Never renders or exposes the stored Meta Access Token or App Secret back to the browser.
+    - Encrypts newly entered credentials immediately via WHATSAPP_ENCRYPTION_KEY before saving.
+    - Preserves existing encrypted credentials when fields are left blank.
+    """
+    access_token = forms.CharField(
+        required=False,
+        label="Meta Access Token",
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={
+                "autocomplete": "new-password",
+                "style": "width: 420px;",
+            }
+        ),
+        help_text=(
+            "Write-only & encrypted at rest. Enter your Meta Permanent System User Access Token "
+            "when creating or rotating it. Leave blank to keep the currently saved token."
+        ),
+    )
+    app_secret = forms.CharField(
+        required=False,
+        label="Meta App Secret",
+        widget=forms.PasswordInput(
+            render_value=False,
+            attrs={
+                "autocomplete": "new-password",
+                "style": "width: 420px;",
+            }
+        ),
+        help_text=(
+            "Write-only & encrypted at rest. Enter your Meta App Secret (from Meta Developers -> App Settings -> Basic) "
+            "only when setting or rotating it. Leave blank to keep the currently saved encrypted secret."
+        ),
+    )
+    clear_app_secret = forms.BooleanField(
+        required=False,
+        label="Remove saved App Secret",
+        help_text="Check this box and click Save to remove the stored App Secret (disables appsecret_proof).",
+    )
+
+    class Meta:
+        model = AgentWhatsAppConfig
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._existing_access_token = (
+            self.instance.access_token if (self.instance and self.instance.pk) else ""
+        )
+        self._existing_encrypted_secret = (
+            self.instance.app_secret if (self.instance and self.instance.pk) else ""
+        )
+        # Never populate initial values so plaintext/ciphertext never reaches browser HTML
+        self.initial["access_token"] = ""
+        self.initial["app_secret"] = ""
+
+        if self.instance and self.instance.pk and self.instance.has_access_token:
+            self.fields["access_token"].widget.attrs["placeholder"] = (
+                "🔒 Encrypted token saved — leave blank to keep existing"
+            )
+        else:
+            self.fields["access_token"].widget.attrs["placeholder"] = (
+                "Paste Meta Permanent Access Token (required — encrypted on save)"
+            )
+
+        if self.instance and self.instance.pk and self.instance.has_app_secret:
+            self.fields["app_secret"].widget.attrs["placeholder"] = (
+                "🔒 Encrypted secret saved — leave blank to keep existing"
+            )
+        else:
+            self.fields["app_secret"].widget.attrs["placeholder"] = (
+                "Paste Meta App Secret (optional — encrypted on save)"
+            )
+
+    def clean_access_token(self):
+        raw_val = (self.cleaned_data.get("access_token") or "").strip()
+        if not raw_val:
+            return ""
+        try:
+            return encrypt_secret(raw_val)
+        except SecretEncryptionError as exc:
+            raise forms.ValidationError(str(exc))
+
+    def clean_app_secret(self):
+        raw_val = (self.cleaned_data.get("app_secret") or "").strip()
+        if not raw_val:
+            return ""
+        try:
+            return encrypt_secret(raw_val)
+        except SecretEncryptionError as exc:
+            raise forms.ValidationError(str(exc))
+
+    def clean(self):
+        cleaned = super().clean()
+
+        # 1. Access Token handling (required on create; preserved & auto-encrypted on edit)
+        new_token_encrypted = cleaned.get("access_token")
+        if not new_token_encrypted:
+            if self._existing_access_token:
+                if is_encrypted_value(self._existing_access_token):
+                    cleaned["access_token"] = self._existing_access_token
+                else:
+                    try:
+                        cleaned["access_token"] = encrypt_secret(self._existing_access_token)
+                    except SecretEncryptionError as exc:
+                        self.add_error("access_token", str(exc))
+            else:
+                self.add_error("access_token", "Meta Access Token is required.")
+
+        # 2. App Secret handling (optional; supports preserve or explicit clear)
+        clear_flag = cleaned.get("clear_app_secret")
+        new_secret_encrypted = cleaned.get("app_secret")
+
+        if clear_flag and new_secret_encrypted:
+            raise forms.ValidationError(
+                "Please either enter a new Meta App Secret OR check 'Remove saved App Secret', not both."
+            )
+
+        if clear_flag:
+            cleaned["app_secret"] = ""
+        elif not new_secret_encrypted and self._existing_encrypted_secret:
+            cleaned["app_secret"] = self._existing_encrypted_secret
+
+        return cleaned
 
 
 class WhatsAppTemplateInline(admin.TabularInline):
@@ -19,9 +150,11 @@ class WhatsAppRuleInline(admin.TabularInline):
 
 @admin.register(AgentWhatsAppConfig)
 class AgentWhatsAppConfigAdmin(admin.ModelAdmin):
-    list_display = ('agent', 'phone_display_number', 'phone_number_id', 'is_active_badge', 'template_count', 'rule_count', 'updated_at')
+    form = AgentWhatsAppConfigAdminForm
+    list_display = ('agent', 'phone_display_number', 'phone_number_id', 'access_token_badge', 'app_secret_badge', 'is_active_badge', 'template_count', 'rule_count', 'updated_at')
     list_filter = ('is_active', 'api_version')
     search_fields = ('agent__name', 'phone_number_id', 'phone_display_number', 'waba_id')
+    readonly_fields = ('access_token_status', 'app_secret_status')
     inlines = [WhatsAppTemplateInline, WhatsAppRuleInline]
 
     fieldsets = (
@@ -30,10 +163,61 @@ class AgentWhatsAppConfigAdmin(admin.ModelAdmin):
             "description": "Select the Voice Agent that owns these credentials. If deactivated, no WhatsApp messages will ever be sent for this agent."
         }),
         ("Meta WhatsApp Cloud API Credentials", {
-            "fields": ("phone_number_id", "waba_id", "access_token", "phone_display_number", "api_version"),
-            "description": "Credentials from your Meta for Developers App -> WhatsApp -> API Setup."
+            "fields": (
+                "phone_number_id",
+                "waba_id",
+                "access_token_status",
+                "access_token",
+                "app_secret_status",
+                "app_secret",
+                "clear_app_secret",
+                "phone_display_number",
+                "api_version",
+            ),
+            "description": "Credentials from your Meta for Developers App -> WhatsApp -> API Setup & App Settings -> Basic."
         }),
     )
+
+    def access_token_status(self, obj):
+        if obj and obj.pk and obj.has_access_token:
+            if obj.is_access_token_encrypted:
+                return format_html(
+                    '<span style="color: #15803d; font-weight: bold;">🔒 Encrypted &amp; Saved</span> '
+                    '<span style="color: #6b7280;">(token cannot be viewed — leave field blank to keep existing)</span>'
+                )
+            return format_html(
+                '<span style="color: #d97706; font-weight: bold;">⚠️ Saved (Legacy Unencrypted)</span> '
+                '<span style="color: #6b7280;">(click Save or run encrypt_whatsapp_credentials to encrypt)</span>'
+            )
+        return format_html(
+            '<span style="color: #dc2626; font-weight: bold;">⚪ Not configured (Required)</span>'
+        )
+    access_token_status.short_description = "Access Token Status"
+
+    def access_token_badge(self, obj):
+        if obj.has_access_token and obj.is_access_token_encrypted:
+            return format_html('<span style="color: #15803d; font-weight: bold;">🔒 Encrypted</span>')
+        if obj.has_access_token:
+            return format_html('<span style="color: #d97706; font-weight: bold;">⚠️ Legacy</span>')
+        return format_html('<span style="color: #dc2626;">Missing</span>')
+    access_token_badge.short_description = "Access Token"
+
+    def app_secret_status(self, obj):
+        if obj and obj.pk and obj.has_app_secret:
+            return format_html(
+                '<span style="color: #15803d; font-weight: bold;">🔒 Encrypted &amp; Saved</span> '
+                '<span style="color: #6b7280;">(appsecret_proof enabled — secret cannot be viewed)</span>'
+            )
+        return format_html(
+            '<span style="color: #6b7280;">⚪ Not configured (appsecret_proof not sent)</span>'
+        )
+    app_secret_status.short_description = "App Secret Status"
+
+    def app_secret_badge(self, obj):
+        if obj.has_app_secret:
+            return format_html('<span style="color: #15803d; font-weight: bold;">🔒 Enabled</span>')
+        return format_html('<span style="color: #9ca3af;">—</span>')
+    app_secret_badge.short_description = "App Secret Proof"
 
     def is_active_badge(self, obj):
         if obj.is_active:

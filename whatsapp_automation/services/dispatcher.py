@@ -49,10 +49,33 @@ def _dispatch_worker(call_record_id: int):
             logger.debug(f"ℹ️ [WHATSAPP DISPATCHER]: No matching rules for Call #{record.id} (Agent: {agent.name})")
             return
 
+        # Decrypt Meta credentials strictly in memory
+        from whatsapp_automation.services.crypto import SecretEncryptionError
+        try:
+            decrypted_access_token = config.get_decrypted_access_token()
+            decrypted_app_secret = config.get_decrypted_app_secret()
+        except SecretEncryptionError as crypto_err:
+            logger.error(f"❌ [WHATSAPP DISPATCHER] Failed to decrypt Meta credentials for Agent '{agent.name}': {crypto_err}")
+            for rule, _bp, _mu in matched_items:
+                WhatsAppMessageLog.objects.update_or_create(
+                    call_record=record,
+                    rule=rule,
+                    trigger_type="POST_CALL",
+                    defaults={
+                        "agent": agent,
+                        "template_name": rule.template.template_name,
+                        "recipient_phone": record.phone_number,
+                        "status": "FAILED",
+                        "error_message": str(crypto_err),
+                    }
+                )
+            return
+
         client = MetaWhatsAppClient(
             phone_number_id=config.phone_number_id,
-            access_token=config.access_token,
-            api_version=config.api_version
+            access_token=decrypted_access_token,
+            api_version=config.api_version,
+            app_secret=decrypted_app_secret,
         )
 
         for rule, body_params, media_url in matched_items:

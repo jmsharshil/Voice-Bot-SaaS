@@ -24,7 +24,12 @@ class AgentWhatsAppConfig(models.Model):
         help_text="WhatsApp Business Account ID (WABA ID)"
     )
     access_token = models.TextField(
-        help_text="Meta Permanent System User Access Token (Bearer token with whatsapp_business_messaging permission)"
+        help_text="Meta Permanent System User Access Token (encrypted at rest using WHATSAPP_ENCRYPTION_KEY)."
+    )
+    app_secret = models.TextField(
+        blank=True,
+        default="",
+        help_text="Optional Meta App Secret (encrypted at rest using WHATSAPP_ENCRYPTION_KEY; used server-side to generate appsecret_proof)."
     )
     phone_display_number = models.CharField(
         max_length=30,
@@ -43,6 +48,66 @@ class AgentWhatsAppConfig(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def has_access_token(self) -> bool:
+        """Returns True if an Access Token is stored for this agent."""
+        return bool(self.access_token and str(self.access_token).strip())
+
+    @property
+    def is_access_token_encrypted(self) -> bool:
+        """Returns True if the stored Access Token is encrypted at rest."""
+        from whatsapp_automation.services.crypto import is_encrypted_value
+        return is_encrypted_value(self.access_token)
+
+    def set_access_token(self, raw_token: str) -> None:
+        """Encrypts and assigns a new Meta Access Token."""
+        from whatsapp_automation.services.crypto import encrypt_secret
+        cleaned = str(raw_token or "").strip()
+        self.access_token = encrypt_secret(cleaned) if cleaned else ""
+
+    def get_decrypted_access_token(self) -> str:
+        """Decrypts and returns the Meta Access Token in memory only (never log this value)."""
+        if not self.has_access_token:
+            return ""
+        from whatsapp_automation.services.crypto import decrypt_secret
+        return decrypt_secret(self.access_token)
+
+    @property
+    def has_app_secret(self) -> bool:
+        """Returns True if an App Secret is stored for this agent."""
+        return bool(self.app_secret and str(self.app_secret).strip())
+
+    def set_app_secret(self, raw_secret: str) -> None:
+        """Encrypts and assigns a new Meta App Secret (or clears it if blank)."""
+        from whatsapp_automation.services.crypto import encrypt_secret
+        cleaned = str(raw_secret or "").strip()
+        self.app_secret = encrypt_secret(cleaned) if cleaned else ""
+
+    def get_decrypted_app_secret(self) -> str:
+        """Decrypts and returns the Meta App Secret in memory only (never log this value)."""
+        if not self.has_app_secret:
+            return ""
+        from whatsapp_automation.services.crypto import decrypt_secret
+        return decrypt_secret(self.app_secret)
+
+    def save(self, *args, **kwargs):
+        """Guarantees access_token and app_secret are always encrypted at rest before hitting the database."""
+        from whatsapp_automation.services.crypto import encrypt_secret, is_encrypted_value
+
+        if self.access_token and str(self.access_token).strip():
+            if not is_encrypted_value(self.access_token):
+                self.access_token = encrypt_secret(self.access_token)
+        else:
+            self.access_token = ""
+
+        if self.app_secret and str(self.app_secret).strip():
+            if not is_encrypted_value(self.app_secret):
+                self.app_secret = encrypt_secret(self.app_secret)
+        else:
+            self.app_secret = ""
+
+        super().save(*args, **kwargs)
 
     def __str__(self):
         status = "Active" if self.is_active else "Inactive"

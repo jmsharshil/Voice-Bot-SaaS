@@ -5,10 +5,25 @@ Handles official Meta Cloud API template messaging with per-agent credentials.
 Strictly isolated: every dispatch uses the specific agent's Phone Number ID and Access Token.
 """
 
+import hashlib
+import hmac
 import logging
+import re
 import requests
 
 logger = logging.getLogger(__name__)
+
+
+def generate_appsecret_proof(access_token: str, app_secret: str) -> str:
+    """
+    Computes Meta's required HMAC-SHA256 appsecret_proof from access_token and app_secret.
+    Ref: https://developers.facebook.com/docs/graph-api/security/#appsecret_proof
+    """
+    return hmac.new(
+        str(app_secret).strip().encode("utf-8"),
+        str(access_token).strip().encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
 
 
 def normalize_whatsapp_phone(raw_phone: str) -> str:
@@ -32,10 +47,17 @@ class MetaWhatsAppClient:
     Meta WhatsApp Cloud API client configured per agent.
     """
 
-    def __init__(self, phone_number_id: str, access_token: str, api_version: str = "v21.0"):
+    def __init__(
+        self,
+        phone_number_id: str,
+        access_token: str,
+        api_version: str = "v21.0",
+        app_secret: str = None,
+    ):
         self.phone_number_id = str(phone_number_id).strip()
         self.access_token = str(access_token).strip()
         self.api_version = str(api_version or "v21.0").strip()
+        self._app_secret = str(app_secret).strip() if app_secret else ""
         self.base_url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages"
 
     def send_template_message(
@@ -160,9 +182,22 @@ class MetaWhatsAppClient:
         if components:
             payload["template"]["components"] = components
 
+        request_params = None
+        if self._app_secret:
+            request_params = {
+                "appsecret_proof": generate_appsecret_proof(self.access_token, self._app_secret)
+            }
+
         try:
-            logger.info(f"📤 [META WHATSAPP DISPATCH] Sending '{template_name}' ({language_code}) to {clean_phone}...")
-            resp = requests.post(self.base_url, json=payload, headers=headers, timeout=timeout)
+            proof_tag = " [appsecret_proof]" if request_params else ""
+            logger.info(f"📤 [META WHATSAPP DISPATCH] Sending '{template_name}' ({language_code}) to {clean_phone}{proof_tag}...")
+            resp = requests.post(
+                self.base_url,
+                params=request_params,
+                json=payload,
+                headers=headers,
+                timeout=timeout,
+            )
             resp_data = resp.json() if resp.content else {}
 
             if resp.status_code in (200, 201) and "messages" in resp_data:
@@ -197,11 +232,14 @@ class MetaWhatsAppClient:
                 "payload_sent": payload
             }
         except Exception as e:
-            logger.error(f"❌ [META WHATSAPP EXCEPTION]: {e}", exc_info=True)
+            safe_err = re.sub(r"appsecret_proof=[^&\s'\"]+", "appsecret_proof=[REDACTED]", str(e))
+            if self.access_token and self.access_token in safe_err:
+                safe_err = safe_err.replace(self.access_token, "[REDACTED_TOKEN]")
+            logger.error(f"❌ [META WHATSAPP EXCEPTION]: {safe_err}")
             return {
                 "success": False,
                 "status_code": 500,
-                "error": str(e),
+                "error": safe_err,
                 "payload_sent": payload
             }
 
