@@ -378,10 +378,22 @@ def process_in_call_whatsapp_trigger(
                 media_url = extracted_vars.get(media_url_str) or resolve_variable(media_url_str, live_rec) or media_url_str
 
         # ── 8. DISPATCH VIA META CLOUD API ──
+        from whatsapp_automation.services.crypto import SecretEncryptionError
+        try:
+            decrypted_access_token = config.get_decrypted_access_token()
+            decrypted_app_secret = config.get_decrypted_app_secret()
+        except SecretEncryptionError as crypto_err:
+            logger.error(f"❌ [IN-CALL WHATSAPP]: Failed to decrypt Meta credentials for agent '{agent.name}': {crypto_err}")
+            return {
+                "status": "error",
+                "message": "WhatsApp security configuration error on server."
+            }
+
         client = MetaWhatsAppClient(
             phone_number_id=config.phone_number_id,
-            access_token=config.access_token,
-            api_version=config.api_version
+            access_token=decrypted_access_token,
+            api_version=config.api_version,
+            app_secret=decrypted_app_secret,
         )
 
         logger.info(
