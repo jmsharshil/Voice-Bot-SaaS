@@ -38,8 +38,9 @@ class AgentWhatsAppConfigAdminForm(forms.ModelForm):
             }
         ),
         help_text=(
-            "Write-only & encrypted at rest. Enter your Meta App Secret (from Meta Developers -> App Settings -> Basic) "
-            "only when setting or rotating it. Leave blank to keep the currently saved encrypted secret."
+            "Write-only & encrypted at rest. Accepts either your 32-character Meta App Secret "
+            "(auto-computes appsecret_proof) OR a pre-computed 64-character appsecret_proof (sent directly). "
+            "Leave blank to keep the currently saved value."
         ),
     )
     clear_app_secret = forms.BooleanField(

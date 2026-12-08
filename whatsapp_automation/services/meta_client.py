@@ -14,13 +14,24 @@ import requests
 logger = logging.getLogger(__name__)
 
 
+_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
 def generate_appsecret_proof(access_token: str, app_secret: str) -> str:
     """
-    Computes Meta's required HMAC-SHA256 appsecret_proof from access_token and app_secret.
+    Resolves Meta's required 64-character hex appsecret_proof.
+    - If `app_secret` is already a pre-computed 64-character hex appsecret_proof,
+      returns it directly (lowercase) without double-hashing.
+    - Otherwise (standard 32-character Meta App Secret), computes
+      HMAC-SHA256(key=app_secret, msg=access_token).
     Ref: https://developers.facebook.com/docs/graph-api/security/#appsecret_proof
     """
+    cleaned_secret = str(app_secret).strip()
+    if _HEX64_RE.fullmatch(cleaned_secret):
+        return cleaned_secret.lower()
+
     return hmac.new(
-        str(app_secret).strip().encode("utf-8"),
+        cleaned_secret.encode("utf-8"),
         str(access_token).strip().encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
