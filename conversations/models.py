@@ -442,7 +442,20 @@ class SarvamCallRecord(models.Model):
         """Returns manual pipeline_stage if set and not default, otherwise infers from call outcome."""
         if self.pipeline_stage and self.pipeline_stage != "NEW":
             return self.pipeline_stage
+
         st = (self.status or "").upper().strip()
+        # Fallback to locked Sarvam CDR status or AI summary final_status if DB status is still generic
+        if st in ["", "COMPLETED", "ANSWERED", "GENERAL_INQUIRY", "DIALING", "PENDING", "IN_PROGRESS", "QUEUED"]:
+            if isinstance(self.summary, dict):
+                fallback_st = (
+                    self.summary.get("sarvam_status")
+                    or self.summary.get("final_status")
+                    or self.summary.get("customer_intent")
+                    or ""
+                )
+                if fallback_st:
+                    st = str(fallback_st).upper().strip()
+
         if st in ["INTERVIEW", "INTERESTED", "HIGH_INTENT", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"]:
             return "INTERESTED"
         elif st in ["CALLBACK", "FOLLOW_UP", "WHATSAPP"] or (self.callback_datetime and not self.is_callback_completed):
@@ -460,6 +473,16 @@ class SarvamCallRecord(models.Model):
             self.candidate_name = "Candidate"
         if not self.applied_position:
             self.applied_position = "Admission Counselor"
+        # Always normalize status to canonical uppercase so PostgreSQL queries & cards match 100%
+        if self.status and isinstance(self.status, str):
+            raw_clean = self.status.strip()
+            if raw_clean:
+                try:
+                    from conversations.services.call_summarizer import normalize_sarvam_explicit_status
+                    normalized = normalize_sarvam_explicit_status(raw_clean)
+                    self.status = normalized if normalized else raw_clean.upper()
+                except Exception:
+                    self.status = raw_clean.upper()
         self.billed_seconds = calculate_billed_seconds(self.duration_seconds)
         super().save(*args, **kwargs)
 
