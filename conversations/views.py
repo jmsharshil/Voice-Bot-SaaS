@@ -1782,17 +1782,29 @@ def sarvam_cdr_webhook(request):
                 except Exception as tr_err:
                     print(f"⚠️ [SARVAM TRANSCRIPT FETCH NOTICE]: {tr_err}")
 
-        # ✅ Build final_status — prefer final_status / completion_status / call_disposition / status
+        # ✅ Build final_status — prefer explicit Sarvam user-interest status when present
+        # Supports: lead_status, user_status, interest_status, final_status (in output/final agent vars, analysis, or root payload)
+        from conversations.services.call_summarizer import extract_sarvam_cdr_status
+        sarvam_explicit_status, sarvam_status_raw, sarvam_status_key = extract_sarvam_cdr_status(
+            oav, fav, analysis_obj, raw_data
+        )
+
         final_status = (
-            raw_data.get("final_status")
+            sarvam_explicit_status
+            or raw_data.get("final_status")
             or raw_data.get("completion_status")
             or raw_data.get("call_disposition")
             or raw_data.get("status")
             or call_obj.get("status")
             or "COMPLETED"
         )
-        if isinstance(output_vars, dict) and output_vars.get("final_status"):
+        if not sarvam_explicit_status and isinstance(output_vars, dict) and output_vars.get("final_status"):
             final_status = output_vars["final_status"]
+
+        if sarvam_explicit_status:
+            print(
+                f"🎯 [SARVAM CDR STATUS]: Extracted '{sarvam_status_raw}' from '{sarvam_status_key}' -> {sarvam_explicit_status}"
+            )
 
         rec = None
         url_record_id = request.GET.get("record_id")
@@ -1994,6 +2006,14 @@ def sarvam_cdr_webhook(request):
             merged.update(output_vars)
             output_vars = merged
 
+        # Lock explicit Sarvam CDR user-interest status in summary so AI summarizer only enriches summary/tags
+        if sarvam_explicit_status:
+            output_vars["sarvam_status"] = sarvam_explicit_status
+            output_vars["sarvam_status_raw"] = sarvam_status_raw
+            output_vars["sarvam_status_key"] = sarvam_status_key
+            output_vars["status_source"] = "sarvam_cdr"
+            output_vars["final_status"] = sarvam_explicit_status
+
         # Clean empty string attempt_id to None to avoid unique constraint issues
         clean_attempt_id = attempt_id if attempt_id else None
 
@@ -2007,7 +2027,21 @@ def sarvam_cdr_webhook(request):
                     rec.phone_number = str(user_phone)
                     print(f"📞 [INBOUND CDR MERGE]: Backfilled phone number '{rec.phone_number}' on CallRecord #{rec.id} (interaction_id: {interaction_id})")
 
-            rec.status = final_status
+            # Protect previously locked Sarvam CDR user status from being overwritten by a later generic deployment CDR
+            existing_locked_status = (
+                rec.summary.get("sarvam_status")
+                if isinstance(rec.summary, dict) and rec.summary.get("status_source") == "sarvam_cdr"
+                else None
+            )
+            if sarvam_explicit_status:
+                rec.status = sarvam_explicit_status
+            elif existing_locked_status:
+                rec.status = existing_locked_status
+                output_vars["sarvam_status"] = existing_locked_status
+                output_vars["status_source"] = "sarvam_cdr"
+                output_vars["final_status"] = existing_locked_status
+            else:
+                rec.status = final_status
             rec.duration_seconds = duration if duration > 0 else rec.duration_seconds
             if st_dt:
                 rec.start_time = st_dt
@@ -3809,7 +3843,34 @@ def classify_sarvam_lead_status(status=None, summary=None, transcript=None, dura
     - 'MISMATCH': Requirements / role mismatch
     - 'COMPLETED': Neutral completed conversation
     """
-    # 1. Direct AI Analysis Result from summary dictionary
+    # 0. Explicit Sarvam CDR User Status (highest priority when provided by Sarvam)
+    if isinstance(summary, dict) and summary.get("status_source") == "sarvam_cdr":
+        sarvam_st = str(summary.get("sarvam_status") or "").upper().strip()
+        if sarvam_st in ["INTERESTED", "HIGH_INTENT", "INTERVIEW", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"]:
+            return "INTERVIEW"
+        elif sarvam_st in ["CALLBACK", "FOLLOW_UP", "WHATSAPP"]:
+            return "CALLBACK"
+        elif sarvam_st in ["NOT_INTERESTED", "DECLINED", "REJECTED"]:
+            return "NOT_INTERESTED"
+        elif sarvam_st in ["MISMATCH", "ROLE_MISMATCH"]:
+            return "MISMATCH"
+        elif sarvam_st in ["GENERAL_INQUIRY", "COMPLETED", "ANSWERED"]:
+            return "COMPLETED"
+
+    # 1. Explicit concrete DB status (ensures row badge ALWAYS matches Stat Cards, Filters & Kanban)
+    raw_status = (str(status) if status else "").upper().strip()
+    if raw_status in ["INTERVIEW", "INTERESTED", "HIGH_INTENT", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"]:
+        return "INTERVIEW"
+    elif raw_status in ["CALLBACK", "FOLLOW_UP", "WHATSAPP"]:
+        return "CALLBACK"
+    elif raw_status in ["NOT_INTERESTED", "DECLINED", "REJECTED"]:
+        return "NOT_INTERESTED"
+    elif raw_status in ["MISMATCH", "ROLE_MISMATCH"]:
+        return "MISMATCH"
+    elif raw_status in ["NO_ANSWER", "MISSED", "BUSY", "FAILED", "CANCELLED", "TIMEOUT", "UNREACHABLE"]:
+        return "NO_ANSWER"
+
+    # 2. Direct AI Analysis Result from summary dictionary (when DB status is still generic e.g. COMPLETED)
     if isinstance(summary, dict):
         ai_status = str(summary.get("final_status") or summary.get("customer_intent") or "").upper().strip()
         if ai_status in ["INTERESTED", "HIGH_INTENT", "INTERVIEW", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"]:
@@ -3827,10 +3888,6 @@ def classify_sarvam_lead_status(status=None, summary=None, transcript=None, dura
             if summary.get("call_summary"):
                 return "COMPLETED"
 
-    raw_status = (str(status) if status else "").upper().strip()
-    if raw_status in ["NO_ANSWER", "MISSED", "BUSY", "FAILED", "CANCELLED", "TIMEOUT", "UNREACHABLE"]:
-        return "NO_ANSWER"
-
     try:
         dur = float(duration_seconds or 0)
     except (ValueError, TypeError):
@@ -3839,6 +3896,7 @@ def classify_sarvam_lead_status(status=None, summary=None, transcript=None, dura
     if dur <= 0 and raw_status in ["NO_ANSWER", "PENDING", "DIALING", "QUEUED"]:
         return "NO_ANSWER"
 
+    # 3. Fallback keyword check ONLY on summary + USER turns (never match the AI bot's own questions!)
     text_corpus = [raw_status]
     if isinstance(summary, dict):
         for k, v in summary.items():
@@ -3847,14 +3905,26 @@ def classify_sarvam_lead_status(status=None, summary=None, transcript=None, dura
             elif isinstance(v, list):
                 for item in v:
                     if isinstance(item, dict):
-                        text_corpus.append(str(item.get("en_text") or item.get("text") or item.get("content") or ""))
+                        role_val = str(item.get("role") or "").lower().strip()
+                        if role_val in ("", "user", "customer", "caller"):
+                            text_corpus.append(str(item.get("en_text") or item.get("text") or item.get("content") or ""))
                     elif isinstance(item, str):
                         text_corpus.append(item)
     elif isinstance(summary, str):
         text_corpus.append(summary)
 
     if transcript:
-        text_corpus.append(str(transcript))
+        tx_str = str(transcript)
+        tx_lines = [ln.strip() for ln in tx_str.splitlines() if ln.strip()]
+        user_only_lines = [
+            ln for ln in tx_lines
+            if ln.upper().startswith(("USER:", "CUSTOMER:", "CALLER:"))
+        ]
+        # If transcript has labeled speakers, inspect ONLY what the customer said; otherwise inspect full text
+        if user_only_lines:
+            text_corpus.extend(user_only_lines)
+        elif not any(ln.upper().startswith(("AGENT:", "BOT:", "ASSISTANT:")) for ln in tx_lines):
+            text_corpus.append(tx_str)
 
     text = " ".join(text_corpus).lower()
 
@@ -4216,14 +4286,24 @@ def sarvam_leads_data(request, agent_slug=None):
         base_qs = base_qs.filter(created_at__date=target_date)
 
     if status_q and status_q != "ALL":
-        if status_q == "INTERVIEW":
-            base_qs = base_qs.filter(status__in=["INTERVIEW", "INTERESTED", "HIGH_INTENT", "POSITIVE", "CONFIRMED"])
+        from django.db.models.functions import Upper
+        base_qs = base_qs.annotate(_status_upper=Upper("status"))
+        if status_q in ["INTERVIEW", "INTERESTED", "HIGH_INTENT"]:
+            base_qs = base_qs.filter(
+                _status_upper__in=["INTERVIEW", "INTERESTED", "HIGH_INTENT", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"]
+            )
         elif status_q == "CALLBACK":
-            base_qs = base_qs.filter(status__in=["CALLBACK", "FOLLOW_UP", "WHATSAPP"])
+            base_qs = base_qs.filter(_status_upper__in=["CALLBACK", "FOLLOW_UP", "WHATSAPP"])
         elif status_q == "NOT_INTERESTED":
-            base_qs = base_qs.filter(status__in=["NOT_INTERESTED", "NO_ANSWER", "MISSED", "MISMATCH", "BUSY", "FAILED", "CANCELLED", "TIMEOUT"])
+            base_qs = base_qs.filter(
+                _status_upper__in=[
+                    "NOT_INTERESTED", "DECLINED", "REJECTED",
+                    "NO_ANSWER", "MISSED", "MISMATCH", "ROLE_MISMATCH",
+                    "BUSY", "FAILED", "CANCELLED", "TIMEOUT", "UNREACHABLE",
+                ]
+            )
         elif status_q == "MISMATCH":
-            base_qs = base_qs.filter(status__in=["MISMATCH"])
+            base_qs = base_qs.filter(_status_upper__in=["MISMATCH", "ROLE_MISMATCH"])
 
     total_count = base_qs.count()
 
@@ -4359,6 +4439,30 @@ def sarvam_leads_data(request, agent_slug=None):
             elif age_sec > 90 and r.status in ["DIALING", "PENDING"]:
                 r.status = "NO_ANSWER"
                 r.save(update_fields=["status"])
+
+        # Self-heal legacy status mismatches: if DB status is generic or non-uppercase while summary has a concrete status, sync DB status
+        raw_db_st = str(r.status or "").strip()
+        upper_db_st = raw_db_st.upper()
+        if isinstance(r.summary, dict):
+            from conversations.services.call_summarizer import extract_sarvam_cdr_status, normalize_sarvam_explicit_status
+            target_sync_st = None
+            if r.summary.get("status_source") == "sarvam_cdr":
+                target_sync_st = normalize_sarvam_explicit_status(r.summary.get("sarvam_status"))
+            if not target_sync_st:
+                det_st, _, _ = extract_sarvam_cdr_status(r.summary, keys=("lead_status", "user_status", "interest_status"))
+                if det_st:
+                    target_sync_st = det_st
+            if not target_sync_st and upper_db_st in ["", "COMPLETED", "ANSWERED", "GENERAL_INQUIRY", "DIALING", "PENDING"]:
+                target_sync_st = normalize_sarvam_explicit_status(r.summary.get("final_status"))
+            if target_sync_st and raw_db_st != target_sync_st:
+                r.status = target_sync_st
+                r.save(update_fields=["status"])
+            elif raw_db_st and raw_db_st != upper_db_st:
+                r.status = upper_db_st
+                r.save(update_fields=["status"])
+        elif raw_db_st and raw_db_st != upper_db_st:
+            r.status = upper_db_st
+            r.save(update_fields=["status"])
 
         # Auto-enrich unanalyzed record with AI call summary & tags if transcript exists
         if r.transcript and (not isinstance(r.summary, dict) or not r.summary.get("call_summary")):
@@ -4591,6 +4695,14 @@ def sarvam_leads_data(request, agent_slug=None):
             lead.get("duration_seconds")
         )
         lead["final_status"] = final_st
+        # Keep Kanban effective_pipeline_stage consistent with classified row badge when not manually overridden
+        if (lead.get("pipeline_stage") or "NEW").upper().strip() == "NEW":
+            if final_st == "INTERVIEW":
+                lead["effective_pipeline_stage"] = "INTERESTED"
+            elif final_st == "CALLBACK":
+                lead["effective_pipeline_stage"] = "CALLBACK"
+            elif final_st in ["NOT_INTERESTED", "MISMATCH"]:
+                lead["effective_pipeline_stage"] = "LOST"
 
     agent_minutes_info = {
         "allocated_minutes": sarvam_agent.allocated_minutes if sarvam_agent else 5000.0,

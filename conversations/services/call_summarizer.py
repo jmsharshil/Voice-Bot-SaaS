@@ -16,6 +16,122 @@ from django.db import close_old_connections
 
 logger = logging.getLogger(__name__)
 
+# Accepted Sarvam CDR variable names carrying explicit user-interest status
+SARVAM_STATUS_VARIABLE_KEYS = (
+    "lead_status",
+    "user_status",
+    "interest_status",
+    "final_status",
+)
+
+# Generic telephony/lifecycle values that are NOT user-interest classifications
+_GENERIC_NON_OUTCOME_STATUSES = {
+    "", "none", "null", "n/a", "na", "unknown", "other",
+    "completed", "complete", "answered", "connected", "ended",
+    "finished", "success", "ok", "dialing", "pending", "in_progress", "queued",
+}
+
+
+def normalize_sarvam_explicit_status(raw_value):
+    """
+    Normalizes an explicit user-interest status sent from Sarvam CDR
+    into standardized CRM status values:
+      - 'INTERESTED'
+      - 'NOT_INTERESTED'
+      - 'CALLBACK'
+      - 'MISMATCH'
+      - 'GENERAL_INQUIRY'
+    Returns None for empty, generic ('COMPLETED', 'ANSWERED'), or unrecognized values
+    so the AI summarizer fallback handles them normally.
+    """
+    if raw_value is None:
+        return None
+    val = re.sub(r"[\s\-]+", "_", str(raw_value).strip().lower()).strip("_")
+    if not val or val in _GENERIC_NON_OUTCOME_STATUSES:
+        return None
+
+    # 1. NOT_INTERESTED first (must precede INTERESTED because 'not_interested' contains 'interested')
+    not_interested_exact = {
+        "not_interested", "uninterested", "disinterested", "no_interest",
+        "declined", "rejected", "no", "wrong_number", "do_not_call", "dnc",
+        "already_bought", "already_purchased", "not_looking", "not_required",
+    }
+    if (
+        val in not_interested_exact
+        or "not_interest" in val
+        or "no_interest" in val
+        or "uninterest" in val
+        or "not_int" in val
+        or "declin" in val
+        or "reject" in val
+    ):
+        return "NOT_INTERESTED"
+
+    # 2. CALLBACK / FOLLOW-UP
+    callback_exact = {
+        "callback", "call_back", "callback_requested", "call_back_requested",
+        "follow_up", "followup", "follow_up_requested", "call_later",
+        "busy", "whatsapp", "whatsapp_details", "send_details", "reschedule", "rescheduled",
+    }
+    if (
+        val in callback_exact
+        or "callback" in val
+        or "call_back" in val
+        or "follow_up" in val
+        or "followup" in val
+        or "call_later" in val
+    ):
+        return "CALLBACK"
+
+    # 3. MISMATCH
+    if val in {"mismatch", "role_mismatch", "product_mismatch", "not_eligible", "ineligible"} or "mismatch" in val:
+        return "MISMATCH"
+
+    # 4. INTERESTED
+    interested_exact = {
+        "interested", "high_intent", "hot", "hot_lead", "warm", "warm_lead",
+        "positive", "confirmed", "booking_confirmed", "booked", "interview",
+        "interview_scheduled", "test_drive", "test_drive_booked", "test_drive_scheduled",
+        "site_visit", "store_visit", "visit_scheduled", "appointment_booked",
+        "yes", "qualified", "converted",
+    }
+    if val in interested_exact or "interest" in val:
+        return "INTERESTED"
+
+    # 5. GENERAL_INQUIRY
+    if val in {"general_inquiry", "general_enquiry", "inquiry", "enquiry", "neutral", "info_only"}:
+        return "GENERAL_INQUIRY"
+
+    return None
+
+
+def extract_sarvam_cdr_status(*sources, keys=SARVAM_STATUS_VARIABLE_KEYS):
+    """
+    Scans one or more dicts (case-insensitively, trimming spaces/hyphens) for explicit
+    user-interest status fields (lead_status, user_status, interest_status, final_status).
+    Returns (normalized_status, raw_value, matched_key) or (None, None, None).
+    """
+    target_keys = tuple(keys)
+    for src in sources:
+        if not isinstance(src, dict) or not src:
+            continue
+        norm_map = {}
+        for k, v in src.items():
+            if v is None or str(v).strip() == "":
+                continue
+            nk = re.sub(r"[\s\-]+", "_", str(k).strip().lower()).strip("_")
+            if nk not in norm_map:
+                norm_map[nk] = (k, v)
+
+        for key in target_keys:
+            if key in norm_map:
+                orig_key, raw_val = norm_map[key]
+                normalized = normalize_sarvam_explicit_status(raw_val)
+                if normalized:
+                    return normalized, str(raw_val).strip(), str(orig_key).strip()
+
+    return None, None, None
+
 CALL_SUMMARY_PROMPT = """You are an expert sales analyst for an Indian Voice AI system. Analyze the following conversation transcript between a Voice AI Assistant and a Customer.
 
 TRANSCRIPT:
@@ -273,9 +389,29 @@ def process_and_save_call_record_summary(call_record_id, async_mode=True):
 
             # Preserve existing summary keys and enrich with AI output
             summary_dict = rec.summary if isinstance(rec.summary, dict) else {}
+
+            # Check if Sarvam CDR explicitly supplied the user status (lead_status / user_status / interest_status / final_status)
+            sarvam_locked_status = None
+            if summary_dict.get("status_source") == "sarvam_cdr":
+                sarvam_locked_status = normalize_sarvam_explicit_status(summary_dict.get("sarvam_status"))
+            if not sarvam_locked_status:
+                # Also detect Sarvam-only keys if present directly inside summary_dict
+                detected_st, detected_raw, detected_key = extract_sarvam_cdr_status(
+                    summary_dict,
+                    keys=("lead_status", "user_status", "interest_status"),
+                )
+                if detected_st:
+                    sarvam_locked_status = detected_st
+                    summary_dict["sarvam_status"] = detected_st
+                    summary_dict["sarvam_status_raw"] = detected_raw
+                    summary_dict["sarvam_status_key"] = detected_key
+                    summary_dict["status_source"] = "sarvam_cdr"
+
+            effective_status = sarvam_locked_status or analysis["final_status"]
+
             summary_dict.update({
                 "call_summary": analysis["call_summary"],
-                "final_status": analysis["final_status"],
+                "final_status": effective_status,
                 "tags": analysis["tags"],
                 "sentiment": analysis["sentiment"],
             })
@@ -290,21 +426,26 @@ def process_and_save_call_record_summary(call_record_id, async_mode=True):
                 summary_dict["key_concerns"] = analysis["key_concerns"]
 
             rec.summary = summary_dict
-            # Separate Telephony Connectivity from AI Sales Outcome:
-            # If the call physically connected (duration > 0 or customer spoke in transcript),
-            # never overwrite rec.status to "NO_ANSWER" — keep "COMPLETED", while keeping AI outcome in rec.summary["final_status"].
-            ai_status = str(analysis.get("final_status") or "").upper().strip()
-            call_dur = float(rec.duration_seconds or 0.0)
-            has_tx = bool(rec.transcript and len(str(rec.transcript).strip()) > 5)
-            if ai_status == "NO_ANSWER" and (call_dur > 0 or has_tx):
-                if not rec.status or str(rec.status).upper() in ["DIALING", "PENDING", "IN_PROGRESS", ""]:
-                    rec.status = "COMPLETED"
+            if sarvam_locked_status:
+                # Keep Sarvam CDR status authoritative; AI only enriches summary, tags, sentiment & entities
+                rec.status = sarvam_locked_status
             else:
-                rec.status = analysis["final_status"]
+                # Separate Telephony Connectivity from AI Sales Outcome:
+                # If the call physically connected (duration > 0 or customer spoke in transcript),
+                # never overwrite rec.status to "NO_ANSWER" — keep "COMPLETED", while keeping AI outcome in rec.summary["final_status"].
+                ai_status = str(analysis.get("final_status") or "").upper().strip()
+                call_dur = float(rec.duration_seconds or 0.0)
+                has_tx = bool(rec.transcript and len(str(rec.transcript).strip()) > 5)
+                if ai_status == "NO_ANSWER" and (call_dur > 0 or has_tx):
+                    if not rec.status or str(rec.status).upper() in ["DIALING", "PENDING", "IN_PROGRESS", ""]:
+                        rec.status = "COMPLETED"
+                else:
+                    rec.status = analysis["final_status"]
             rec.save(update_fields=["summary", "status", "updated_at", "billed_seconds"])
 
+            source_note = " [SARVAM CDR STATUS LOCKED]" if sarvam_locked_status else ""
             logger.info(
-                f"🧠 [CALL AI SUMMARY APPLIED]: Record #{rec.id} ({rec.phone_number}) "
+                f"🧠 [CALL AI SUMMARY APPLIED{source_note}]: Record #{rec.id} ({rec.phone_number}) "
                 f"-> Status: {rec.status} | Tags: {analysis['tags']} | Summary: {analysis['call_summary'][:60]}..."
             )
 
