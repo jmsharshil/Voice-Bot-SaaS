@@ -356,7 +356,7 @@ class CallDetailRecordAdmin(admin.ModelAdmin):
     ordering = ("-received_at",)
 
 
-from .models import KylasCityAgentMapping
+from .models import KylasCityAgentMapping, SarvamAgentVersionMapping
 
 @admin.register(KylasCityAgentMapping)
 class KylasCityAgentMappingAdmin(admin.ModelAdmin):
@@ -365,6 +365,15 @@ class KylasCityAgentMappingAdmin(admin.ModelAdmin):
     search_fields = ("city_name", "notes", "sarvam_agent__name")
     list_editable = ("is_active",)
     ordering = ("city_name",)
+
+
+@admin.register(SarvamAgentVersionMapping)
+class SarvamAgentVersionMappingAdmin(admin.ModelAdmin):
+    list_display = ("sarvam_agent", "version_number", "is_active", "notes", "updated_at")
+    list_filter = ("is_active", "sarvam_agent")
+    search_fields = ("sarvam_agent__name", "sarvam_agent__slug", "notes")
+    list_editable = ("version_number", "is_active")
+    ordering = ("sarvam_agent__name",)
 
 
 from .models import KylasWebhookConfig
