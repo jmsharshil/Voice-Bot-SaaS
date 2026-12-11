@@ -16,3 +16,10 @@ class ConversationsConfig(AppConfig):
                 import logging
                 logging.getLogger(__name__).warning(f"Could not start daily summary scheduler: {e}")
 
+            try:
+                from .services.sarvam_call_reconciler import start_sarvam_call_reconciler
+                start_sarvam_call_reconciler()
+            except Exception as e:
+                import logging
+                logging.getLogger(__name__).warning(f"Could not start Sarvam call reconciler: {e}")
+
