@@ -3233,10 +3233,18 @@ def icemake_dashboard_data(request):
     # 📥 FETCH LIVE WHATSAPP BOT INQUIRIES FROM EXTERNAL API
     # Only hit external WhatsApp API on manual refresh / initial load, or if cache empty.
     should_fetch_wa = (
-        request.GET.get("fetch_whatsapp") == "1" or
-        request.GET.get("auto") != "1" or
-        _ICEMAKE_WHATSAPP_CACHE.get("updated_at") is None
+        request.GET.get("skip_whatsapp") != "1" and (
+            request.GET.get("fetch_whatsapp") == "1" or
+            request.GET.get("auto") != "1" or
+            _ICEMAKE_WHATSAPP_CACHE.get("updated_at") is None
+        )
     )
+    # Reuse a very fresh cache (<20s) instead of hitting the slow external API again
+    _wa_upd = _ICEMAKE_WHATSAPP_CACHE.get("updated_at")
+    if should_fetch_wa and _wa_upd is not None and _ICEMAKE_WHATSAPP_CACHE.get("tickets"):
+        from django.utils import timezone as _tzc
+        if (_tzc.now() - _wa_upd).total_seconds() < 20:
+            should_fetch_wa = False
 
     whatsapp_tickets = []
     if should_fetch_wa:
@@ -3249,13 +3257,22 @@ def icemake_dashboard_data(request):
                 total_pages = wa_json.get("total_pages", 1)
                 all_convs = wa_json.get("conversations", [])
 
-                for p in range(2, total_pages + 1):
-                    try:
-                        p_resp = _requests.get(f"{base_wa_url}&page={p}", timeout=8)
-                        if p_resp.status_code == 200:
-                            all_convs.extend(p_resp.json().get("conversations", []))
-                    except Exception:
-                        pass
+                # Fetch remaining pages IN PARALLEL (was sequential => very slow)
+                if total_pages > 1:
+                    from concurrent.futures import ThreadPoolExecutor
+
+                    def _fetch_wa_page(pg):
+                        try:
+                            r = _requests.get(f"{base_wa_url}&page={pg}", timeout=8)
+                            if r.status_code == 200:
+                                return r.json().get("conversations", [])
+                        except Exception:
+                            pass
+                        return []
+
+                    with ThreadPoolExecutor(max_workers=min(10, total_pages - 1)) as pool:
+                        for page_convs in pool.map(_fetch_wa_page, range(2, total_pages + 1)):
+                            all_convs.extend(page_convs)
 
                 for conv in all_convs:
                     t_data = conv.get("ticket_data") or {}
@@ -3356,6 +3373,12 @@ def icemake_dashboard_data(request):
     })
 
 
+_ICEMAKE_V2_WHATSAPP_CACHE = {
+    "tickets": [],
+    "updated_at": None
+}
+
+
 def icemake_v2_dashboard_page(request):
     """Renders the dedicated ICEMAKE V2 Voice Agent Support Dashboard page."""
     from django.shortcuts import render
@@ -3385,6 +3408,7 @@ def icemake_v2_dashboard_data(request):
     - IST Created Timestamp
     - Agent Minutes Quota vs Remaining
     """
+    global _ICEMAKE_V2_WHATSAPP_CACHE
     from datetime import timedelta
     from django.db.models import Q
     from icemake_bot.models import IcemakeTicket
@@ -3392,6 +3416,7 @@ def icemake_v2_dashboard_data(request):
     from agents.models import VoiceAgent
     from django.utils.timezone import localtime
     import zoneinfo as _zi
+    import requests as _requests
 
     ist_tz = _zi.ZoneInfo("Asia/Kolkata")
 
@@ -3497,10 +3522,142 @@ def icemake_v2_dashboard_data(request):
             "engineer_phone": eng_phone,
             "created_at": created_at_formatted,
             "cdr_id": cdr.id if cdr else None,
+            "messages": [],
         })
 
+    # 📥 FETCH LIVE WHATSAPP BOT INQUIRIES FOR ICEMAKE V2 (Deep Freezer) FROM EXTERNAL API
+    should_fetch_wa = (
+        request.GET.get("skip_whatsapp") != "1" and (
+            request.GET.get("fetch_whatsapp") == "1" or
+            request.GET.get("auto") != "1" or
+            _ICEMAKE_V2_WHATSAPP_CACHE.get("updated_at") is None
+        )
+    )
+    _wa_upd = _ICEMAKE_V2_WHATSAPP_CACHE.get("updated_at")
+    if should_fetch_wa and _wa_upd is not None and _ICEMAKE_V2_WHATSAPP_CACHE.get("tickets"):
+        from django.utils import timezone as _tzc
+        if (_tzc.now() - _wa_upd).total_seconds() < 20:
+            should_fetch_wa = False
+
+    whatsapp_tickets = []
+    if should_fetch_wa:
+        try:
+            wa_token = "1496595393530088"
+            base_wa_url = f"https://whatsappcrmsaas-emdke9dnb4f8bne6.centralindia-01.azurewebsites.net/api/icemake-df/data/?token={wa_token}"
+            wa_resp = _requests.get(base_wa_url, timeout=10)
+            if wa_resp.status_code == 200:
+                wa_json = wa_resp.json()
+                total_pages = wa_json.get("total_pages", 1)
+                all_convs = wa_json.get("conversations", [])
+
+                if total_pages > 1:
+                    from concurrent.futures import ThreadPoolExecutor
+
+                    def _fetch_v2_wa_page(pg):
+                        try:
+                            r = _requests.get(f"{base_wa_url}&page={pg}", timeout=8)
+                            if r.status_code == 200:
+                                return r.json().get("conversations", [])
+                        except Exception:
+                            pass
+                        return []
+
+                    with ThreadPoolExecutor(max_workers=min(10, total_pages - 1)) as pool:
+                        for page_convs in pool.map(_fetch_v2_wa_page, range(2, total_pages + 1)):
+                            all_convs.extend(page_convs)
+
+                for conv in all_convs:
+                    t_data = conv.get("ticket_data") or {}
+                    cust = conv.get("customer") or {}
+
+                    ticket_no = t_data.get("ticket_no") or t_data.get("ticket_number") or f"WA-{conv.get('id')}"
+                    cust_name = t_data.get("name") or t_data.get("customer_name") or cust.get("name") or "WhatsApp Customer"
+                    registered_mobile = t_data.get("registered_mobile") or t_data.get("mobile") or cust.get("whatsapp_number") or ""
+                    city = t_data.get("city") or ""
+                    state = t_data.get("state") or ""
+                    city_state = f"{city}, {state}".strip(", ") if (city or state) else "Not Provided"
+                    pin_code = str(t_data.get("pincode") or t_data.get("pin_code") or "").strip()
+                    address = t_data.get("address") or t_data.get("company_name") or "WhatsApp Channel"
+                    machine_sr = (
+                        t_data.get("machine_sr_no")
+                        or t_data.get("serial_no")
+                        or t_data.get("serial_number")
+                        or t_data.get("model_number")
+                        or conv.get("model_number")
+                        or "Not Provided"
+                    )
+                    if str(machine_sr).strip() in ["", "-", "None", "null"]:
+                        machine_sr = "Not Provided"
+                    machine_model = t_data.get("machine_model_no") or t_data.get("product_name") or t_data.get("complaint_type") or "Deep Freezer"
+                    issue_type = t_data.get("issue_type") or t_data.get("complaint_type") or "WhatsApp Inquiry"
+                    issue_desc = t_data.get("issue_desc") or t_data.get("issue_description") or ""
+
+                    messages = conv.get("messages", [])
+                    if not issue_desc and messages:
+                        for m in reversed(messages):
+                            if m.get("direction") == "inbound" and m.get("content"):
+                                issue_desc = m.get("content")
+                                break
+
+                    created_at_str = conv.get("created_at") or ""
+                    if created_at_str:
+                        try:
+                            import datetime as _dt
+                            from django.utils import timezone as _tz
+                            if "T" in created_at_str:
+                                clean_ts = created_at_str.rstrip("Z")
+                                parsed_dt = _dt.datetime.fromisoformat(clean_ts)
+                                if parsed_dt.tzinfo is None:
+                                    parsed_dt = _tz.make_aware(parsed_dt, _tz.utc)
+                                created_at_str = _tz.localtime(parsed_dt, ist_tz).strftime("%Y-%m-%d %H:%M:%S")
+                        except Exception:
+                            if "T" in created_at_str:
+                                created_at_str = created_at_str.replace("T", " ").split(".")[0]
+
+                    wa_eng_name = t_data.get("assigned_engineer")
+                    wa_eng_phone = t_data.get("engineer_phone")
+                    if not wa_eng_name or wa_eng_name == "Not Assigned":
+                        wa_eng_phone, wa_eng_name = get_engineer_for_state(city_state)
+
+                    whatsapp_tickets.append({
+                        "id": f"wa_v2_{conv.get('id')}",
+                        "source": "WhatsApp Bot",
+                        "ticket_number": ticket_no,
+                        "customer_name": cust_name,
+                        "language": t_data.get("language") or "en",
+                        "registered_mobile": registered_mobile or "Not Provided",
+                        "caller_phone": cust.get("whatsapp_number") or registered_mobile or "Not Provided",
+                        "city": city or "Not Provided",
+                        "state": state or city_state or "Not Provided",
+                        "city_state": city_state,
+                        "pin_code": pin_code,
+                        "address": address,
+                        "machine_sr_no": machine_sr,
+                        "machine_model_no": machine_model,
+                        "issue_type": issue_type,
+                        "issue_description": issue_desc or "WhatsApp Conversation",
+                        "google_sheet_synced": True if conv.get("bot_state") == "TICKET_GENERATED" else False,
+                        "recording_url": "",
+                        "call_duration": 0,
+                        "call_status": "TICKET_GENERATED" if conv.get("bot_state") == "TICKET_GENERATED" else conv.get("status", "IN_PROGRESS"),
+                        "assigned_engineer": wa_eng_name,
+                        "engineer_phone": wa_eng_phone or "",
+                        "created_at": created_at_str,
+                        "cdr_id": None,
+                        "messages": messages,
+                    })
+            from django.utils import timezone as _tz
+            _ICEMAKE_V2_WHATSAPP_CACHE["tickets"] = whatsapp_tickets
+            _ICEMAKE_V2_WHATSAPP_CACHE["updated_at"] = _tz.now()
+        except Exception as e_wa:
+            print(f"⚠️ Error fetching V2 WhatsApp CRM API data: {e_wa}")
+            whatsapp_tickets = _ICEMAKE_V2_WHATSAPP_CACHE.get("tickets", [])
+    else:
+        whatsapp_tickets = _ICEMAKE_V2_WHATSAPP_CACHE.get("tickets", [])
+
+    all_tickets = data + whatsapp_tickets
     # Sort newest first
-    data.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
+    all_tickets.sort(key=lambda x: str(x.get("created_at", "")), reverse=True)
 
     # Agent minutes quota calculation for Ice Make V2
     v2_agent = VoiceAgent.objects.filter(
@@ -3515,14 +3672,16 @@ def icemake_v2_dashboard_data(request):
     used_minutes = v2_agent.used_minutes if v2_agent else 0.0
     remaining_minutes = round(max(allocated_minutes - used_minutes, 0), 1) if v2_agent else 5000.0
 
-    synced_count = sum(1 for item in data if item["google_sheet_synced"])
-    verified_serial_count = sum(1 for item in data if item["machine_sr_no"] and item["machine_sr_no"].lower() not in ["not provided", "unknown", ""])
+    synced_count = sum(1 for item in all_tickets if item["google_sheet_synced"])
+    verified_serial_count = sum(1 for item in all_tickets if item["machine_sr_no"] and str(item["machine_sr_no"]).lower() not in ["not provided", "unknown", ""])
 
     return Response({
-        "tickets": data,
-        "total_count": len(data),
+        "tickets": all_tickets,
+        "total_count": len(all_tickets),
+        "voice_count": len(data),
+        "whatsapp_count": len(whatsapp_tickets),
         "synced_count": synced_count,
-        "pending_count": len(data) - synced_count,
+        "pending_count": len(all_tickets) - synced_count,
         "verified_serial_count": verified_serial_count,
         "allocated_minutes": allocated_minutes,
         "used_minutes": used_minutes,
@@ -5818,16 +5977,45 @@ def sarvam_user_agents_api(request):
     If ?all=true or user is admin/superuser, returns all Sarvam agents (including inactive).
     If the user has specifically assigned Sarvam agents in UserProfile, returns those.
     """
-    from conversations.models import SarvamAgent
-    
+    from conversations.models import SarvamAgent, SarvamAgentMinuteAdjustment
+    from django.utils import timezone as dj_tz
+
     user = request.user if request.user.is_authenticated else None
     is_superuser, allowed_agent_objs = _get_user_allowed_sarvam_agents(request.user)
     fetch_all = (request.GET.get("all") in ["true", "1"]) and is_superuser
 
     assigned = []
     agent_qs = SarvamAgent.objects.filter(is_active=True) if fetch_all else allowed_agent_objs
+    agents_list = list(agent_qs.order_by("name"))
+    agent_ids = [a.id for a in agents_list]
 
-    for a in agent_qs.order_by("name"):
+    # Single query: fetch latest minute update and total update count per agent
+    latest_adj_by_agent = {}
+    adj_count_by_agent = {}
+    if agent_ids:
+        for adj in (
+            SarvamAgentMinuteAdjustment.objects.filter(agent_id__in=agent_ids)
+            .select_related("adjusted_by")
+            .order_by("-created_at", "-id")
+        ):
+            adj_count_by_agent[adj.agent_id] = adj_count_by_agent.get(adj.agent_id, 0) + 1
+            if adj.agent_id not in latest_adj_by_agent:
+                local_dt = dj_tz.localtime(adj.created_at) if adj.created_at else None
+                latest_adj_by_agent[adj.agent_id] = {
+                    "id": adj.id,
+                    "action": adj.action,
+                    "minutes_amount": adj.minutes_amount,
+                    "previous_allocated_minutes": adj.previous_allocated_minutes,
+                    "new_allocated_minutes": adj.new_allocated_minutes,
+                    "adjusted_by": adj.adjusted_by.username if adj.adjusted_by else "Admin",
+                    "note": adj.note or "",
+                    "created_at": local_dt.isoformat() if local_dt else None,
+                    "date_display": local_dt.strftime("%d %b %Y") if local_dt else "",
+                    "time_display": local_dt.strftime("%I:%M %p") if local_dt else "",
+                    "datetime_display": local_dt.strftime("%d %b %Y, %I:%M %p") if local_dt else "",
+                }
+
+    for a in agents_list:
         assigned.append({
             "id": a.id,
             "name": a.name,
@@ -5840,6 +6028,8 @@ def sarvam_user_agents_api(request):
             "is_exhausted": a.is_minutes_exhausted,
             "is_active": a.is_active,
             "type": "sarvam",
+            "last_minute_update": latest_adj_by_agent.get(a.id),
+            "minute_updates_count": adj_count_by_agent.get(a.id, 0),
         })
 
     return Response({
@@ -7661,6 +7851,7 @@ def sarvam_adjust_agent_minutes_api(request, agent_slug=None):
     old_allocated = agent.allocated_minutes
     amount_str = (request.data or {}).get("minutes")
 
+    created_adjustment = None
     if amount_str is not None:
         try:
             amount = float(amount_str)
@@ -7681,16 +7872,18 @@ def sarvam_adjust_agent_minutes_api(request, agent_slug=None):
 
         agent.save(update_fields=["allocated_minutes"])
 
-        note = str((request.data or {}).get("note") or f"Admin API {action} {amount} mins")
-        SarvamAgentMinuteAdjustment.objects.create(
-            agent=agent,
-            action=action,
-            minutes_amount=amount,
-            previous_allocated_minutes=old_allocated,
-            new_allocated_minutes=agent.allocated_minutes,
-            adjusted_by=request.user,
-            note=note
-        )
+        # Always log ADD/SUBTRACT or any actual SET change in allocated_minutes
+        if action in ("ADD", "SUBTRACT") or agent.allocated_minutes != old_allocated:
+            note = str((request.data or {}).get("note") or f"Admin panel {action} {amount:g} mins").strip()
+            created_adjustment = SarvamAgentMinuteAdjustment.objects.create(
+                agent=agent,
+                action=action,
+                minutes_amount=amount,
+                previous_allocated_minutes=old_allocated,
+                new_allocated_minutes=agent.allocated_minutes,
+                adjusted_by=request.user,
+                note=note
+            )
 
     # Optional used_minutes override
     used_mins_override = (request.data or {}).get("used_minutes")
@@ -7704,6 +7897,24 @@ def sarvam_adjust_agent_minutes_api(request, agent_slug=None):
         except (ValueError, TypeError):
             pass
 
+    last_update_data = None
+    if created_adjustment:
+        from django.utils import timezone as dj_tz
+        local_dt = dj_tz.localtime(created_adjustment.created_at)
+        last_update_data = {
+            "id": created_adjustment.id,
+            "action": created_adjustment.action,
+            "minutes_amount": created_adjustment.minutes_amount,
+            "previous_allocated_minutes": created_adjustment.previous_allocated_minutes,
+            "new_allocated_minutes": created_adjustment.new_allocated_minutes,
+            "adjusted_by": request.user.username if request.user else "Admin",
+            "note": created_adjustment.note or "",
+            "created_at": local_dt.isoformat(),
+            "date_display": local_dt.strftime("%d %b %Y"),
+            "time_display": local_dt.strftime("%I:%M %p"),
+            "datetime_display": local_dt.strftime("%d %b %Y, %I:%M %p"),
+        }
+
     return Response({
         "status": "success",
         "message": f"Successfully updated minutes for '{agent.name}'.",
@@ -7712,6 +7923,77 @@ def sarvam_adjust_agent_minutes_api(request, agent_slug=None):
         "used_minutes": agent.total_used_minutes,
         "remaining_minutes": agent.remaining_minutes,
         "is_exhausted": agent.is_minutes_exhausted,
+        "last_minute_update": last_update_data,
+    }, status=200)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def sarvam_agent_minute_history_api(request, agent_slug=None, agent_id=None):
+    """
+    Returns date-wise minute addition/update history for a SarvamAgent.
+    GET /api/sarvam/<slug>/minutes-history/ or /api/sarvam/agents/<id>/minutes-history/
+    """
+    is_admin = False
+    if request.user.is_superuser:
+        is_admin = True
+    elif hasattr(request.user, 'profile') and request.user.profile and request.user.profile.role:
+        perms = request.user.profile.role.permissions
+        if perms.get('is_admin', False):
+            is_admin = True
+    if hasattr(request.user, 'profile') and request.user.profile and request.user.profile.custom_permissions:
+        if request.user.profile.custom_permissions.get('is_admin', False):
+            is_admin = True
+
+    if not is_admin:
+        return Response({"error": "Unauthorized. Only administrators can view minute update history."}, status=403)
+
+    from conversations.models import SarvamAgent, SarvamAgentMinuteAdjustment
+    from django.utils import timezone as dj_tz
+
+    agent = None
+    if agent_id is not None:
+        agent = SarvamAgent.objects.filter(id=agent_id).first()
+    if not agent and agent_slug:
+        agent = SarvamAgent.objects.filter(slug=agent_slug).first()
+    if not agent:
+        return Response({"error": f"Agent '{agent_slug or agent_id}' not found."}, status=404)
+
+    adjustments = (
+        SarvamAgentMinuteAdjustment.objects.filter(agent=agent)
+        .select_related("adjusted_by")
+        .order_by("-created_at", "-id")[:200]
+    )
+
+    history = []
+    for adj in adjustments:
+        local_dt = dj_tz.localtime(adj.created_at) if adj.created_at else None
+        history.append({
+            "id": adj.id,
+            "action": adj.action,
+            "minutes_amount": adj.minutes_amount,
+            "previous_allocated_minutes": adj.previous_allocated_minutes,
+            "new_allocated_minutes": adj.new_allocated_minutes,
+            "adjusted_by": adj.adjusted_by.username if adj.adjusted_by else "Admin",
+            "note": adj.note or "",
+            "created_at": local_dt.isoformat() if local_dt else None,
+            "date_display": local_dt.strftime("%d %b %Y") if local_dt else "",
+            "time_display": local_dt.strftime("%I:%M %p") if local_dt else "",
+            "datetime_display": local_dt.strftime("%d %b %Y, %I:%M %p") if local_dt else "",
+        })
+
+    return Response({
+        "status": "success",
+        "agent": {
+            "id": agent.id,
+            "name": agent.name,
+            "slug": agent.slug,
+            "allocated_minutes": agent.allocated_minutes,
+            "used_minutes": agent.total_used_minutes,
+            "remaining_minutes": agent.remaining_minutes,
+        },
+        "total": len(history),
+        "history": history,
     }, status=200)
 
 

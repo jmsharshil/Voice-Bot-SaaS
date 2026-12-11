@@ -547,6 +547,38 @@
             body { padding: 1rem; }
             header { flex-direction: column; align-items: flex-start; gap: 1rem; }
         }
+        /* ── CALENDAR VIEW POPOVER ── */
+        .calendar-dropdown-wrap { position: relative; display: inline-flex; align-items: center; }
+        .btn-calendar-toggle { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; border-radius: 10px; padding: 0.65rem 1.1rem; font-size: 0.88rem; font-weight: 600; font-family: inherit; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; transition: all 0.2s; }
+        .btn-calendar-toggle:hover { background: #e0e7ff; }
+        .btn-calendar-toggle.active { background: #4f46e5; color: #ffffff; border-color: #4f46e5; box-shadow: 0 2px 8px rgba(79,70,229,0.3); }
+        .active-date-pill { display: none; align-items: center; gap: 0.45rem; padding: 0.5rem 0.85rem; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; color: #4338ca; font-size: 0.84rem; font-weight: 700; }
+        .active-date-pill button { background: #ffffff; border: 1px solid #c7d2fe; color: #4f46e5; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 0.72rem; }
+        .active-date-pill button:hover { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
+        .calendar-popover { display: none; position: absolute; top: calc(100% + 10px); right: 0; width: 330px; max-width: calc(100vw - 2rem); background: #ffffff; border: 1px solid #cbd5e1; border-radius: 16px; padding: 1rem 1.1rem; box-shadow: 0 20px 35px -8px rgba(15,23,42,0.18); z-index: 950; }
+        .calendar-popover.open { display: block; }
+        .calendar-card-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.85rem; }
+        .cal-nav-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; font-size: 11px; cursor: pointer; }
+        .cal-nav-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+        .calendar-month-label { font-size: 0.9rem; font-weight: 800; color: #0f172a; text-align: center; flex: 1; }
+        .cal-weekdays-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding-bottom: 6px; font-size: 0.7rem; font-weight: 700; color: #94a3b8; }
+        .cal-weekdays-row span { display: flex; align-items: center; justify-content: center; height: 22px; }
+        .cal-days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+        .cal-day-cell { height: 38px; border-radius: 9px; display: flex; align-items: center; justify-content: center; cursor: pointer; position: relative; background: #ffffff; border: 1px solid #f1f5f9; transition: all 0.15s ease; user-select: none; }
+        .cal-day-num { font-size: 0.84rem; font-weight: 600; color: #334155; line-height: 1; }
+        .cal-day-cell:hover:not(.empty-day) { background: #f1f5f9; border-color: #cbd5e1; transform: scale(1.04); z-index: 2; }
+        .cal-day-cell.empty-day { cursor: default; opacity: 0; pointer-events: none; }
+        .cal-day-cell.today { border: 1.5px solid #4f46e5; }
+        .cal-day-cell.today .cal-day-num { font-weight: 800; color: #4f46e5; }
+        .cal-day-cell.has-activity { background: #eef2ff; border-color: #c7d2fe; }
+        .cal-day-cell.has-activity .cal-day-num { font-weight: 700; color: #0f172a; }
+        .cal-day-count-badge { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 9999px; background: linear-gradient(135deg, #4f46e5, #6366f1); color: #ffffff; font-size: 9px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid #ffffff; z-index: 3; }
+        .cal-day-cell.selected-day { background: linear-gradient(135deg, #4f46e5, #818cf8) !important; border-color: transparent !important; box-shadow: 0 4px 12px rgba(79,70,229,0.42) !important; transform: scale(1.05); z-index: 4; }
+        .cal-day-cell.selected-day .cal-day-num { color: #ffffff !important; font-weight: 800 !important; }
+        .cal-day-cell.selected-day .cal-day-count-badge { background: #ffffff !important; color: #4f46e5 !important; }
+        .calendar-popover-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 0.72rem; color: var(--text-muted); }
+        .cal-clear-btn { background: #f8fafc; border: 1px solid #cbd5e1; color: #4f46e5; padding: 4px 9px; border-radius: 7px; font-size: 0.74rem; font-weight: 700; cursor: pointer; }
+        .cal-clear-btn:hover { background: #fee2e2; color: #dc2626; border-color: #fca5a5; }
     </style>
     <script src="/static/js/auth_helper.js"></script>
 </head>
@@ -645,6 +677,31 @@
                 <option value="SYNCED">Ticket / Sheet Synced</option>
                 <option value="PENDING">Pending</option>
             </select>
+
+            <div id="activeDatePill" class="active-date-pill" title="Active calendar date filter">
+                <i class="fa-solid fa-calendar-day"></i>
+                <span id="activeDatePillText">--</span>
+                <button type="button" onclick="clearCalendarFilter()" title="Clear date filter"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <div class="calendar-dropdown-wrap" id="calendarDropdownWrap">
+                <button id="calendarToggleBtn" type="button" class="btn-calendar-toggle" onclick="toggleCalendarView(event)" title="Open Calendar View to select a date">
+                    <i class="fa-solid fa-calendar-days"></i> <span>Calendar View</span>
+                </button>
+                <div id="calendarPopover" class="calendar-popover" onclick="event.stopPropagation()">
+                    <div class="calendar-card-header">
+                        <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(-1)" title="Previous Month"><i class="fa-solid fa-chevron-left"></i></button>
+                        <span class="calendar-month-label" id="calMonthYearLabel">Month Year</span>
+                        <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(1)" title="Next Month"><i class="fa-solid fa-chevron-right"></i></button>
+                    </div>
+                    <div class="cal-weekdays-row"><span>SU</span><span>MO</span><span>TU</span><span>WE</span><span>TH</span><span>FR</span><span>SA</span></div>
+                    <div class="cal-days-grid" id="calDaysGrid"></div>
+                    <div class="calendar-popover-footer">
+                        <span>Click any date to filter</span>
+                        <button type="button" id="calClearBtn" class="cal-clear-btn" onclick="clearCalendarFilter()" style="display: none;"><i class="fa-solid fa-xmark"></i> Show All</button>
+                    </div>
+                </div>
+            </div>
 
             <button id="refreshBtn" class="btn-refresh" onclick="fetchTickets(false)">
                 <i id="refreshIcon" class="fa-solid fa-rotate-right"></i> Refresh
@@ -758,6 +815,155 @@
     let currentAudio = new Audio();
     let activeTicketId = null;
 
+    // ── CALENDAR VIEW STATE ──
+    let selectedCalendarDate = null; // 'YYYY-MM-DD' or null
+    let calendarCurrentYear = new Date().getFullYear();
+    let calendarCurrentMonth = new Date().getMonth();
+    let hasUserNavigatedCalendar = false;
+    let dailyCountsMap = {};
+    const CAL_MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const CAL_SHORT_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+    function getISTDateString(offsetDays = 0) {
+        const target = new Date(Date.now() + offsetDays * 86400000);
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(target);
+            return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}-${parts.find(p => p.type === 'day').value}`;
+        } catch (e) {
+            return target.toISOString().slice(0, 10);
+        }
+    }
+
+    function extractTicketDate(createdAt) {
+        const m = String(createdAt || '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
+        return m ? m[1] : '';
+    }
+
+    function formatDisplayDate(dateStr) {
+        const p = (dateStr || '').split('-');
+        if (p.length !== 3) return dateStr || '--';
+        return `${p[2]} ${CAL_SHORT_MONTHS[parseInt(p[1], 10) - 1] || p[1]} ${p[0]}`;
+    }
+
+    function rebuildDailyCounts() {
+        dailyCountsMap = {};
+        const chanSel = document.getElementById('channelFilter') ? document.getElementById('channelFilter').value : 'ALL';
+        allTickets.forEach(t => {
+            if (chanSel !== 'ALL' && t.source !== chanSel) return;
+            const d = extractTicketDate(t.created_at);
+            if (d) dailyCountsMap[d] = (dailyCountsMap[d] || 0) + 1;
+        });
+        if (!hasUserNavigatedCalendar) {
+            const todayParts = getISTDateString(0).split('-');
+            const ym = `${todayParts[0]}-${todayParts[1]}`;
+            const dates = Object.keys(dailyCountsMap).sort().reverse();
+            if (dates.length === 0 || dates.some(d => d.startsWith(ym))) {
+                calendarCurrentYear = parseInt(todayParts[0], 10);
+                calendarCurrentMonth = parseInt(todayParts[1], 10) - 1;
+            } else {
+                const lp = dates[0].split('-');
+                calendarCurrentYear = parseInt(lp[0], 10);
+                calendarCurrentMonth = parseInt(lp[1], 10) - 1;
+            }
+        }
+        renderCalendarGrid();
+        updateCalendarFilterUI();
+    }
+
+    function toggleCalendarView(event) {
+        if (event) event.stopPropagation();
+        const popover = document.getElementById('calendarPopover');
+        const btn = document.getElementById('calendarToggleBtn');
+        const isOpen = popover.classList.toggle('open');
+        btn.classList.toggle('active', isOpen || Boolean(selectedCalendarDate));
+    }
+
+    function closeCalendarPopover() {
+        document.getElementById('calendarPopover').classList.remove('open');
+        document.getElementById('calendarToggleBtn').classList.toggle('active', Boolean(selectedCalendarDate));
+    }
+
+    function navCalendarMonth(delta) {
+        hasUserNavigatedCalendar = true;
+        calendarCurrentMonth += delta;
+        if (calendarCurrentMonth > 11) { calendarCurrentMonth = 0; calendarCurrentYear += 1; }
+        else if (calendarCurrentMonth < 0) { calendarCurrentMonth = 11; calendarCurrentYear -= 1; }
+        renderCalendarGrid();
+    }
+
+    function renderCalendarGrid() {
+        const label = document.getElementById('calMonthYearLabel');
+        const grid = document.getElementById('calDaysGrid');
+        if (!label || !grid) return;
+        label.textContent = `${CAL_MONTH_NAMES[calendarCurrentMonth]} ${calendarCurrentYear}`;
+        const first = new Date(calendarCurrentYear, calendarCurrentMonth, 1).getDay();
+        const days = new Date(calendarCurrentYear, calendarCurrentMonth + 1, 0).getDate();
+        const todayStr = getISTDateString(0);
+        let html = '';
+        for (let i = 0; i < first; i++) html += `<div class="cal-day-cell empty-day"></div>`;
+        for (let d = 1; d <= days; d++) {
+            const ds = `${calendarCurrentYear}-${String(calendarCurrentMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            const count = dailyCountsMap[ds] || 0;
+            const cls = ['cal-day-cell'];
+            if (ds === todayStr) cls.push('today');
+            if (count > 0) cls.push('has-activity');
+            if (ds === selectedCalendarDate) cls.push('selected-day');
+            const title = count > 0 ? `${formatDisplayDate(ds)} — ${count} record${count > 1 ? 's' : ''}` : `${formatDisplayDate(ds)} — No records`;
+            html += `<div class="${cls.join(' ')}" onclick="selectCalendarDate('${ds}')" title="${title}"><span class="cal-day-num">${d}</span>${count > 0 ? `<span class="cal-day-count-badge">${count}</span>` : ''}</div>`;
+        }
+        grid.innerHTML = html;
+    }
+
+    function selectCalendarDate(dateStr) {
+        hasUserNavigatedCalendar = true;
+        if (selectedCalendarDate === dateStr) {
+            selectedCalendarDate = null;
+        } else {
+            selectedCalendarDate = dateStr;
+            const p = dateStr.split('-');
+            calendarCurrentYear = parseInt(p[0], 10);
+            calendarCurrentMonth = parseInt(p[1], 10) - 1;
+        }
+        renderCalendarGrid();
+        updateCalendarFilterUI();
+        closeCalendarPopover();
+        currentPage = 1;
+        renderTickets();
+    }
+
+    function clearCalendarFilter() {
+        selectedCalendarDate = null;
+        renderCalendarGrid();
+        updateCalendarFilterUI();
+        closeCalendarPopover();
+        currentPage = 1;
+        renderTickets();
+    }
+
+    function updateCalendarFilterUI() {
+        const pill = document.getElementById('activeDatePill');
+        const pillText = document.getElementById('activeDatePillText');
+        const clearBtn = document.getElementById('calClearBtn');
+        const exportBtn = document.getElementById('exportExcelBtn');
+        if (selectedCalendarDate) {
+            const nice = formatDisplayDate(selectedCalendarDate);
+            pillText.textContent = `${nice} (${dailyCountsMap[selectedCalendarDate] || 0})`;
+            pill.style.display = 'inline-flex';
+            clearBtn.style.display = 'inline-flex';
+            exportBtn.title = `Export records for ${nice} to Excel`;
+        } else {
+            pill.style.display = 'none';
+            clearBtn.style.display = 'none';
+            exportBtn.title = 'Export all Voice & WhatsApp complaints to multi-sheet Excel file';
+        }
+    }
+
+    document.addEventListener('click', (e) => {
+        const wrap = document.getElementById('calendarDropdownWrap');
+        if (wrap && !wrap.contains(e.target)) closeCalendarPopover();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCalendarPopover(); });
+
     async function downloadAudioFile(url, filename, event) {
         if (event) {
             event.preventDefault();
@@ -812,14 +1018,30 @@
         }
 
         try {
-            const url = isAutoRefresh 
-                ? '/api/icemake-dashboard/data/?auto=1'
-                : '/api/icemake-dashboard/data/?fetch_whatsapp=1';
-            const res = await fetch(url);
-            const data = await res.json();
-            allTickets = data.tickets || [];
-            updateStats(data);
-            renderTickets();
+            if (isAutoRefresh) {
+                const res = await fetch('/api/icemake-dashboard/data/?auto=1');
+                const data = await res.json();
+                allTickets = data.tickets || [];
+                rebuildDailyCounts();
+                updateStats(data);
+                renderTickets();
+            } else {
+                // Phase 1: Voice data (+ any cached WhatsApp) shows up instantly
+                const fast = await fetch('/api/icemake-dashboard/data/?skip_whatsapp=1');
+                const fastData = await fast.json();
+                allTickets = fastData.tickets || [];
+                rebuildDailyCounts();
+                updateStats(fastData);
+                renderTickets();
+
+                // Phase 2: slow external WhatsApp API loads in the background, then merges in
+                const full = await fetch('/api/icemake-dashboard/data/?fetch_whatsapp=1');
+                const fullData = await full.json();
+                allTickets = fullData.tickets || [];
+                rebuildDailyCounts();
+                updateStats(fullData);
+                renderTickets();
+            }
         } catch (err) {
             console.error("Failed to load tickets:", err);
         } finally {
@@ -838,8 +1060,13 @@
             return;
         }
 
-        const voiceTickets = allTickets.filter(t => t.source === 'Voice Bot');
-        const whatsappTickets = allTickets.filter(t => t.source === 'WhatsApp Bot');
+        const exportBase = selectedCalendarDate ? allTickets.filter(t => extractTicketDate(t.created_at) === selectedCalendarDate) : allTickets;
+        if (exportBase.length === 0) {
+            alert(`No records found for ${formatDisplayDate(selectedCalendarDate)} to export.`);
+            return;
+        }
+        const voiceTickets = exportBase.filter(t => t.source === 'Voice Bot');
+        const whatsappTickets = exportBase.filter(t => t.source === 'WhatsApp Bot');
 
         const voiceRows = voiceTickets.map((t, idx) => ({
             "S.No": idx + 1,
@@ -925,7 +1152,7 @@
         ];
         XLSX.utils.book_append_sheet(wb, wsWhatsapp, "WhatsApp Bot Data");
 
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = selectedCalendarDate || new Date().toISOString().split('T')[0];
         const fileName = `ICEMAKE_Complaints_Report_${todayStr}.xlsx`;
         XLSX.writeFile(wb, fileName);
     }
@@ -1142,6 +1369,7 @@
 
     function resetAndRender() {
         syncActiveCardWithFilters();
+        rebuildDailyCounts();
         currentPage = 1;
         renderTickets();
     }
@@ -1170,7 +1398,8 @@
                 (syncFilter === 'SYNCED' && t.google_sheet_synced) ||
                 (syncFilter === 'PENDING' && !t.google_sheet_synced);
 
-            return matchSearch && matchChan && matchProd && matchSync;
+            const matchDate = !selectedCalendarDate || extractTicketDate(t.created_at) === selectedCalendarDate;
+            return matchSearch && matchChan && matchProd && matchSync && matchDate;
         });
 
         const totalFiltered = filtered.length;
