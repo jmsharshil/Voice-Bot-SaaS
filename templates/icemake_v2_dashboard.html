@@ -766,6 +766,291 @@
             color: var(--text-main);
             margin-bottom: 0.25rem;
         }
+
+        /* ── INTERACTIVE CALENDAR POPOVER ── */
+        .calendar-dropdown-wrap {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .btn-calendar-toggle {
+            padding: 0.6rem 1.05rem;
+            background: #e0f2fe;
+            border: 1px solid #7dd3fc;
+            border-radius: 10px;
+            color: #0369a1;
+            font-weight: 700;
+            font-size: 0.83rem;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            transition: all 0.2s ease;
+        }
+
+        .btn-calendar-toggle:hover {
+            background: #bae6fd;
+            color: #0c4a6e;
+        }
+
+        .btn-calendar-toggle.active {
+            background: linear-gradient(135deg, #0284c7, #0369a1);
+            border-color: #0284c7;
+            color: #ffffff;
+            box-shadow: 0 3px 10px rgba(2, 132, 199, 0.28);
+        }
+
+        .active-date-pill {
+            display: none;
+            align-items: center;
+            gap: 0.45rem;
+            padding: 0.48rem 0.85rem;
+            background: linear-gradient(135deg, #f0f9ff, #e0f2fe);
+            border: 1px solid #7dd3fc;
+            border-radius: 10px;
+            color: #0369a1;
+            font-size: 0.82rem;
+            font-weight: 700;
+        }
+
+        .active-date-pill button {
+            background: #ffffff;
+            border: 1px solid #bae6fd;
+            color: #0284c7;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 0.72rem;
+            transition: all 0.15s ease;
+        }
+
+        .active-date-pill button:hover {
+            background: #fee2e2;
+            border-color: #fca5a5;
+            color: #dc2626;
+        }
+
+        .calendar-popover {
+            display: none;
+            position: absolute;
+            top: calc(100% + 10px);
+            right: 0;
+            width: 330px;
+            max-width: calc(100vw - 2rem);
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 16px;
+            padding: 1rem 1.1rem;
+            box-shadow: 0 20px 35px -8px rgba(15, 23, 42, 0.18), 0 8px 14px -6px rgba(15, 23, 42, 0.08);
+            z-index: 950;
+            animation: calFadeIn 0.18s ease;
+        }
+
+        .calendar-popover.open {
+            display: block;
+        }
+
+        @media (max-width: 640px) {
+            .calendar-popover {
+                right: auto;
+                left: 0;
+            }
+        }
+
+        @keyframes calFadeIn {
+            from { opacity: 0; transform: translateY(-6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .calendar-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin-bottom: 0.85rem;
+        }
+
+        .cal-nav-btn {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #475569;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .cal-nav-btn:hover {
+            background: #f1f5f9;
+            color: #0f172a;
+            border-color: #94a3b8;
+        }
+
+        .calendar-month-label {
+            font-size: 0.9rem;
+            font-weight: 800;
+            color: #0f172a;
+            text-align: center;
+            flex: 1;
+        }
+
+        .cal-weekdays-row {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+            padding-bottom: 6px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            color: #94a3b8;
+            letter-spacing: 0.04em;
+        }
+
+        .cal-weekdays-row span {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 22px;
+        }
+
+        .cal-days-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 5px;
+        }
+
+        .cal-day-cell {
+            height: 38px;
+            border-radius: 9px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            position: relative;
+            background: #ffffff;
+            border: 1px solid #f1f5f9;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+
+        .cal-day-num {
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: #334155;
+            line-height: 1;
+        }
+
+        .cal-day-cell:hover:not(.empty-day) {
+            background: #f1f5f9;
+            border-color: #cbd5e1;
+            transform: scale(1.04);
+            z-index: 2;
+        }
+
+        .cal-day-cell.empty-day {
+            cursor: default;
+            opacity: 0;
+            pointer-events: none;
+            border-color: transparent;
+        }
+
+        .cal-day-cell.today {
+            border: 1.5px solid #0284c7;
+        }
+
+        .cal-day-cell.today .cal-day-num {
+            font-weight: 800;
+            color: #0284c7;
+        }
+
+        .cal-day-cell.has-activity {
+            background: #f0f9ff;
+            border-color: #bae6fd;
+        }
+
+        .cal-day-cell.has-activity .cal-day-num {
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .cal-day-count-badge {
+            position: absolute;
+            top: 1px;
+            right: 1px;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 3px;
+            border-radius: 9999px;
+            background: linear-gradient(135deg, #0284c7, #2563eb);
+            color: #ffffff;
+            font-size: 9px;
+            font-weight: 800;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1.5px solid #ffffff;
+            box-shadow: 0 2px 4px rgba(2, 132, 199, 0.35);
+            z-index: 3;
+        }
+
+        .cal-day-cell.selected-day {
+            background: linear-gradient(135deg, #0284c7, #38bdf8) !important;
+            border-color: transparent !important;
+            box-shadow: 0 4px 12px rgba(2, 132, 199, 0.42) !important;
+            transform: scale(1.05);
+            z-index: 4;
+        }
+
+        .cal-day-cell.selected-day .cal-day-num {
+            color: #ffffff !important;
+            font-weight: 800 !important;
+        }
+
+        .cal-day-cell.selected-day .cal-day-count-badge {
+            background: #ffffff !important;
+            color: #0284c7 !important;
+            border-color: #ffffff !important;
+        }
+
+        .calendar-popover-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-top: 10px;
+            padding-top: 8px;
+            border-top: 1px dashed #e2e8f0;
+            font-size: 0.72rem;
+            color: var(--text-muted);
+        }
+
+        .cal-clear-btn {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            color: #0284c7;
+            padding: 4px 9px;
+            border-radius: 7px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .cal-clear-btn:hover {
+            background: #fee2e2;
+            color: #dc2626;
+            border-color: #fca5a5;
+        }
     </style>
     <script src="/static/js/auth_helper.js"></script>
 </head>
@@ -780,7 +1065,7 @@
             </div>
             <div class="brand-text">
                 <h1>
-                    Ice Make V2 Voice Agent
+                    Ice Make Deep Freezer Dashboard
                     <span class="v2-pill">v2 Flow</span>
                 </h1>
                 <p>24x7 Multi-Lingual AI Voice Complaints • Serial Number Verification • Technical Diagnostics</p>
@@ -805,13 +1090,33 @@
 
     <!-- Stats Cards -->
     <div class="stats-grid">
-        <div class="stat-card active-card" id="cardAll" onclick="selectCardFilter('ALL')" title="View all V2 voice complaints">
+        <div class="stat-card active-card" id="cardAll" onclick="selectCardFilter('ALL')" title="View all V2 inquiries (Voice & WhatsApp)">
             <div class="stat-icon blue">
-                <i class="fa-solid fa-headset"></i>
+                <i class="fa-solid fa-layer-group"></i>
             </div>
             <div class="stat-info">
                 <h3 id="statTotalComplaints">0</h3>
-                <p>Total V2 Complaints</p>
+                <p>Total Inquiries (All Channels)</p>
+            </div>
+        </div>
+
+        <div class="stat-card" id="cardVoice" onclick="selectCardFilter('VOICE')" title="Filter Voice Agent calls">
+            <div class="stat-icon blue" style="background: #ecfeff; color: #0891b2;">
+                <i class="fa-solid fa-microphone"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="statVoiceCalls">0</h3>
+                <p>Voice Agent Calls</p>
+            </div>
+        </div>
+
+        <div class="stat-card" id="cardWa" onclick="selectCardFilter('WHATSAPP')" title="Filter WhatsApp Bot inquiries">
+            <div class="stat-icon green">
+                <i class="fa-brands fa-whatsapp"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="statWhatsappInquiries">0</h3>
+                <p>WhatsApp Bot Inquiries</p>
             </div>
         </div>
 
@@ -834,6 +1139,12 @@
         </div>
 
         <div class="filter-group">
+            <select id="channelFilter" class="select-input" style="border: 2px solid #0284c7; background: #f0f9ff; font-weight: 700; color: #0369a1;">
+                <option value="ALL">🌐 All Channels (Voice & WA)</option>
+                <option value="Ice Make V2 Voice Agent">🎙️ Voice Bot Only</option>
+                <option value="WhatsApp Bot">💬 WhatsApp Bot Only</option>
+            </select>
+
             <select id="langFilter" class="select-input">
                 <option value="ALL">🌐 All Languages (10 Supported)</option>
                 <option value="hi">🇮🇳 Hindi (हिन्दी)</option>
@@ -874,11 +1185,53 @@
                 <option value="PENDING">Pending</option>
             </select>
 
+            <div id="activeDatePill" class="active-date-pill" title="Active calendar date filter">
+                <i class="fa-solid fa-calendar-day"></i>
+                <span id="activeDatePillText">--</span>
+                <button type="button" onclick="clearCalendarFilter()" title="Clear date filter">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="calendar-dropdown-wrap" id="calendarDropdownWrap">
+                <button id="calendarToggleBtn" type="button" class="btn-calendar-toggle" onclick="toggleCalendarView(event)" title="Open Calendar View to select a date">
+                    <i class="fa-solid fa-calendar-days"></i>
+                    <span id="calendarToggleLabel">Calendar View</span>
+                </button>
+
+                <!-- Floating Calendar Popover (appears only on click) -->
+                <div id="calendarPopover" class="calendar-popover" onclick="event.stopPropagation()">
+                    <div class="calendar-card-header">
+                        <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(-1)" title="Previous Month">
+                            <i class="fa-solid fa-chevron-left"></i>
+                        </button>
+                        <span class="calendar-month-label" id="calMonthYearLabel">Month Year</span>
+                        <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(1)" title="Next Month">
+                            <i class="fa-solid fa-chevron-right"></i>
+                        </button>
+                    </div>
+
+                    <div class="cal-weekdays-row">
+                        <span>SU</span><span>MO</span><span>TU</span><span>WE</span><span>TH</span><span>FR</span><span>SA</span>
+                    </div>
+                    <div class="cal-days-grid" id="calDaysGrid">
+                        <!-- Generated dynamically by JS -->
+                    </div>
+
+                    <div class="calendar-popover-footer">
+                        <span>Click any date to filter</span>
+                        <button type="button" id="calClearBtn" class="cal-clear-btn" onclick="clearCalendarFilter()" style="display: none;">
+                            <i class="fa-solid fa-xmark"></i> Show All
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <button id="refreshBtn" class="btn-refresh" onclick="fetchTickets(false)">
                 <i id="refreshIcon" class="fa-solid fa-rotate-right"></i> Refresh
             </button>
 
-            <button id="exportExcelBtn" class="btn-excel" onclick="exportToExcel()" title="Export all V2 complaints with full 18 flow fields to Excel">
+            <button id="exportExcelBtn" class="btn-excel" onclick="exportToExcel()" title="Export V2 complaints to Excel">
                 <i class="fa-solid fa-file-excel"></i> Export Excel
             </button>
         </div>
@@ -896,7 +1249,7 @@
                         <th>Location & Pincode</th>
                         <th style="min-width: 250px;">Issue Diagnosis & Summary</th>
                         <th>Assigned Engineer</th>
-                        <th style="min-width: 170px;">Call Recording</th>
+                        <th style="min-width: 170px;">Call Recording / Chat</th>
                         <th>Date & Time</th>
                     </tr>
                 </thead>
@@ -908,8 +1261,11 @@
 
         <div id="emptyState" class="empty-state" style="display: none;">
             <i class="fa-solid fa-inbox"></i>
-            <h3>No Customer Complaints Found</h3>
-            <p>Complaints registered via Ice Make V2 Voice Agent will automatically appear here live.</p>
+            <h3 id="emptyStateTitle">No Customer Complaints Found</h3>
+            <p id="emptyStateSubtitle">Complaints registered via Ice Make Deep Freezer Dashboard will automatically appear here live.</p>
+            <button id="emptyStateClearDateBtn" type="button" onclick="clearCalendarFilter()" style="display: none; margin-top: 1rem; padding: 0.5rem 1.1rem; background: #0284c7; color: #ffffff; border: none; border-radius: 10px; font-weight: 700; font-size: 0.83rem; cursor: pointer;">
+                <i class="fa-solid fa-calendar-xmark"></i> Show All Dates
+            </button>
         </div>
 
         <div id="paginationControls" style="display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.5rem; background: #ffffff; border-top: 1px solid var(--card-border); flex-wrap: wrap; gap: 1rem;">
@@ -923,13 +1279,39 @@
     </div>
 </div>
 
+<!-- WhatsApp Chat Drawer Modal -->
+<div id="chatModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); z-index: 9999; justify-content: center; align-items: center; padding: 1.5rem;" onclick="if(event.target.id==='chatModal') closeChatModal()">
+    <div style="background: #ffffff; width: 100%; max-width: 550px; max-height: 85vh; border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);">
+        <div style="background: linear-gradient(135deg, #075e54, #128c7e); padding: 1rem 1.5rem; color: #ffffff; display: flex; justify-content: space-between; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <div style="width: 40px; height: 40px; border-radius: 50%; background: #25d366; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: white;">
+                    <i class="fa-brands fa-whatsapp"></i>
+                </div>
+                <div>
+                    <h3 id="chatModalTitle" style="font-size: 1.05rem; font-weight: 700; margin: 0;">WhatsApp Chat</h3>
+                    <p id="chatModalSub" style="font-size: 0.78rem; opacity: 0.9; margin: 0;">Customer Transcript</p>
+                </div>
+            </div>
+            <button onclick="closeChatModal()" style="background: rgba(255,255,255,0.2); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 1.1rem;">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div id="chatMessagesContainer" style="padding: 1.25rem; overflow-y: auto; flex-grow: 1; background: #efeae2; display: flex; flex-direction: column; gap: 10px;"></div>
+        <div style="padding: 0.8rem 1.25rem; background: #f0f2f5; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end;">
+            <button onclick="closeChatModal()" style="background: #075e54; color: white; border: none; padding: 0.5rem 1.2rem; border-radius: 8px; font-weight: 600; cursor: pointer;">
+                Close Transcript
+            </button>
+        </div>
+    </div>
+</div>
+
 <!-- Ticket Details Modal -->
 <div id="detailModal" class="modal-overlay" onclick="handleModalOverlayClick(event)">
     <div class="modal-box">
         <div class="modal-header">
             <div>
                 <h3 id="modalTicketTitle">Complaint Details</h3>
-                <p id="modalTicketSub" style="font-size: 0.78rem; opacity: 0.9; margin-top: 2px;">Ice Make V2 Voice Agent Record</p>
+                <p id="modalTicketSub" style="font-size: 0.78rem; opacity: 0.9; margin-top: 2px;">Ice Make Deep Freezer Dashboard Record</p>
             </div>
             <button onclick="closeDetailModal()" style="background: rgba(255,255,255,0.2); border: none; color: white; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 1.1rem;">
                 <i class="fa-solid fa-xmark"></i>
@@ -978,7 +1360,236 @@
     let currentAudio = new Audio();
     let activeTicketId = null;
     let currentPage = 1;
+    let activeCardFilter = 'ALL';
     const PAGE_SIZE = 20;
+
+    // ── INTERACTIVE CALENDAR STATE ──
+    let selectedCalendarDate = null; // Format: 'YYYY-MM-DD' or null for all dates
+    let calendarCurrentYear = new Date().getFullYear();
+    let calendarCurrentMonth = new Date().getMonth(); // 0-11
+    let hasUserNavigatedCalendar = false;
+    let dailyCountsMap = {}; // { 'YYYY-MM-DD': count }
+
+    const CAL_MONTH_NAMES = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    const CAL_SHORT_MONTHS = [
+        'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+
+    function getISTDateString(offsetDays = 0) {
+        const target = new Date(Date.now() + offsetDays * 86400000);
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Kolkata',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(target);
+            const y = parts.find(p => p.type === 'year').value;
+            const m = parts.find(p => p.type === 'month').value;
+            const d = parts.find(p => p.type === 'day').value;
+            return `${y}-${m}-${d}`;
+        } catch (e) {
+            return target.toISOString().slice(0, 10);
+        }
+    }
+
+    function extractTicketDate(createdAt) {
+        if (!createdAt) return '';
+        const m = String(createdAt).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+        return m ? m[1] : '';
+    }
+
+    function formatDisplayDate(dateStr) {
+        if (!dateStr) return '--';
+        const parts = dateStr.split('-');
+        if (parts.length !== 3) return dateStr;
+        const y = parseInt(parts[0], 10);
+        const m = parseInt(parts[1], 10) - 1;
+        const d = parseInt(parts[2], 10);
+        return `${String(d).padStart(2, '0')} ${CAL_SHORT_MONTHS[m] || parts[1]} ${y}`;
+    }
+
+    function rebuildDailyCounts() {
+        dailyCountsMap = {};
+        const chanSel = document.getElementById('channelFilter') ? document.getElementById('channelFilter').value : 'ALL';
+        allTickets.forEach(t => {
+            if (chanSel !== 'ALL' && t.source !== chanSel) return;
+            const dStr = extractTicketDate(t.created_at);
+            if (dStr) {
+                dailyCountsMap[dStr] = (dailyCountsMap[dStr] || 0) + 1;
+            }
+        });
+
+        // On initial load (before user manually navigates), focus on current IST month if it has data,
+        // otherwise focus on the month of the most recent ticket so data badges are immediately visible.
+        if (!hasUserNavigatedCalendar) {
+            const todayStr = getISTDateString(0);
+            const todayParts = todayStr.split('-');
+            const todayYm = `${todayParts[0]}-${todayParts[1]}`;
+            const sortedDates = Object.keys(dailyCountsMap).sort().reverse();
+            const hasTodayMonthData = sortedDates.some(d => d.startsWith(todayYm));
+
+            if (hasTodayMonthData || sortedDates.length === 0) {
+                calendarCurrentYear = parseInt(todayParts[0], 10);
+                calendarCurrentMonth = parseInt(todayParts[1], 10) - 1;
+            } else {
+                const latestParts = sortedDates[0].split('-');
+                calendarCurrentYear = parseInt(latestParts[0], 10);
+                calendarCurrentMonth = parseInt(latestParts[1], 10) - 1;
+            }
+        }
+
+        renderCalendarGrid();
+        updateCalendarFilterUI();
+    }
+
+    function toggleCalendarView(event) {
+        if (event) event.stopPropagation();
+        const popover = document.getElementById('calendarPopover');
+        const btn = document.getElementById('calendarToggleBtn');
+        if (!popover || !btn) return;
+        const isOpen = popover.classList.toggle('open');
+        btn.classList.toggle('active', isOpen || Boolean(selectedCalendarDate));
+    }
+
+    function closeCalendarPopover() {
+        const popover = document.getElementById('calendarPopover');
+        const btn = document.getElementById('calendarToggleBtn');
+        if (popover) popover.classList.remove('open');
+        if (btn) btn.classList.toggle('active', Boolean(selectedCalendarDate));
+    }
+
+    function navCalendarMonth(delta) {
+        hasUserNavigatedCalendar = true;
+        calendarCurrentMonth += delta;
+        if (calendarCurrentMonth > 11) {
+            calendarCurrentMonth = 0;
+            calendarCurrentYear += 1;
+        } else if (calendarCurrentMonth < 0) {
+            calendarCurrentMonth = 11;
+            calendarCurrentYear -= 1;
+        }
+        renderCalendarGrid();
+    }
+
+    function renderCalendarGrid() {
+        const label = document.getElementById('calMonthYearLabel');
+        const grid = document.getElementById('calDaysGrid');
+        if (!label || !grid) return;
+
+        label.textContent = `${CAL_MONTH_NAMES[calendarCurrentMonth]} ${calendarCurrentYear}`;
+
+        const firstDayOfWeek = new Date(calendarCurrentYear, calendarCurrentMonth, 1).getDay();
+        const daysInMonth = new Date(calendarCurrentYear, calendarCurrentMonth + 1, 0).getDate();
+        const todayStr = getISTDateString(0);
+
+        let html = '';
+        for (let i = 0; i < firstDayOfWeek; i++) {
+            html += `<div class="cal-day-cell empty-day"></div>`;
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+            const dayStr = `${calendarCurrentYear}-${String(calendarCurrentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const count = dailyCountsMap[dayStr] || 0;
+            const classes = ['cal-day-cell'];
+            if (dayStr === todayStr) classes.push('today');
+            if (count > 0) classes.push('has-activity');
+            if (dayStr === selectedCalendarDate) classes.push('selected-day');
+
+            const titleText = count > 0
+                ? `${formatDisplayDate(dayStr)} — ${count} complaint${count > 1 ? 's' : ''}`
+                : `${formatDisplayDate(dayStr)} — No complaints`;
+
+            const badgeHtml = count > 0 ? `<span class="cal-day-count-badge">${count}</span>` : '';
+
+            html += `
+                <div class="${classes.join(' ')}" onclick="selectCalendarDate('${dayStr}')" title="${titleText}">
+                    <span class="cal-day-num">${day}</span>
+                    ${badgeHtml}
+                </div>
+            `;
+        }
+
+        grid.innerHTML = html;
+    }
+
+    function selectCalendarDate(dateStr) {
+        if (!dateStr) {
+            clearCalendarFilter();
+            return;
+        }
+        hasUserNavigatedCalendar = true;
+
+        if (selectedCalendarDate === dateStr) {
+            selectedCalendarDate = null;
+        } else {
+            selectedCalendarDate = dateStr;
+            const parts = dateStr.split('-');
+            if (parts.length === 3) {
+                calendarCurrentYear = parseInt(parts[0], 10);
+                calendarCurrentMonth = parseInt(parts[1], 10) - 1;
+            }
+        }
+
+        renderCalendarGrid();
+        updateCalendarFilterUI();
+        closeCalendarPopover();
+        currentPage = 1;
+        renderTickets();
+    }
+
+    function clearCalendarFilter() {
+        selectedCalendarDate = null;
+        renderCalendarGrid();
+        updateCalendarFilterUI();
+        closeCalendarPopover();
+        currentPage = 1;
+        renderTickets();
+    }
+
+    function updateCalendarFilterUI() {
+        const pill = document.getElementById('activeDatePill');
+        const pillText = document.getElementById('activeDatePillText');
+        const clearBtn = document.getElementById('calClearBtn');
+        const toggleBtn = document.getElementById('calendarToggleBtn');
+        const popover = document.getElementById('calendarPopover');
+        const exportBtn = document.getElementById('exportExcelBtn');
+
+        if (selectedCalendarDate) {
+            const countOnDate = dailyCountsMap[selectedCalendarDate] || 0;
+            const niceDate = formatDisplayDate(selectedCalendarDate);
+            if (pill && pillText) {
+                pillText.textContent = `${niceDate} (${countOnDate})`;
+                pill.style.display = 'inline-flex';
+            }
+            if (clearBtn) clearBtn.style.display = 'inline-flex';
+            if (toggleBtn) toggleBtn.classList.add('active');
+            if (exportBtn) exportBtn.title = `Export complaints for ${niceDate} to Excel`;
+        } else {
+            if (pill) pill.style.display = 'none';
+            if (clearBtn) clearBtn.style.display = 'none';
+            if (toggleBtn && (!popover || !popover.classList.contains('open'))) {
+                toggleBtn.classList.remove('active');
+            }
+            if (exportBtn) exportBtn.title = 'Export all V2 complaints to Excel';
+        }
+    }
+
+    // Close calendar popover when clicking outside or pressing Escape
+    document.addEventListener('click', (e) => {
+        const wrap = document.getElementById('calendarDropdownWrap');
+        if (wrap && !wrap.contains(e.target)) {
+            closeCalendarPopover();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeCalendarPopover();
+    });
 
     const LANG_NAMES = {
         'hi': 'Hindi (हिन्दी)',
@@ -1041,11 +1652,30 @@
         }
 
         try {
-            const res = await fetch('/api/icemake-v2-dashboard/data/');
-            const data = await res.json();
-            allTickets = data.tickets || [];
-            updateStats(data);
-            renderTickets();
+            if (isAutoRefresh) {
+                const res = await fetch('/api/icemake-v2-dashboard/data/?auto=1');
+                const data = await res.json();
+                allTickets = data.tickets || [];
+                updateStats(data);
+                rebuildDailyCounts();
+                renderTickets();
+            } else {
+                // Phase 1: Instant Voice data (+ any cached WhatsApp)
+                const fastRes = await fetch('/api/icemake-v2-dashboard/data/?skip_whatsapp=1');
+                const fastData = await fastRes.json();
+                allTickets = fastData.tickets || [];
+                updateStats(fastData);
+                rebuildDailyCounts();
+                renderTickets();
+
+                // Phase 2: Live WhatsApp API loads in background and merges in
+                const fullRes = await fetch('/api/icemake-v2-dashboard/data/?fetch_whatsapp=1');
+                const fullData = await fullRes.json();
+                allTickets = fullData.tickets || [];
+                updateStats(fullData);
+                rebuildDailyCounts();
+                renderTickets();
+            }
         } catch (err) {
             console.error("Failed to load V2 tickets:", err);
         } finally {
@@ -1060,12 +1690,18 @@
 
     function updateStats(apiData) {
         const total = allTickets.length;
+        const voiceCount = apiData.voice_count !== undefined ? apiData.voice_count : allTickets.filter(t => t.source !== 'WhatsApp Bot').length;
+        const waCount = apiData.whatsapp_count !== undefined ? apiData.whatsapp_count : allTickets.filter(t => t.source === 'WhatsApp Bot').length;
         const syncedCount = apiData.synced_count !== undefined ? apiData.synced_count : allTickets.filter(t => t.google_sheet_synced).length;
         const pendingCount = apiData.pending_count !== undefined ? apiData.pending_count : total - syncedCount;
         const verifiedSerial = apiData.verified_serial_count !== undefined ? apiData.verified_serial_count : allTickets.filter(t => t.machine_sr_no && t.machine_sr_no !== 'Not Provided').length;
 
         const totalEl = document.getElementById('statTotalComplaints');
         if (totalEl) totalEl.textContent = total;
+        const voiceEl = document.getElementById('statVoiceCalls');
+        if (voiceEl) voiceEl.textContent = voiceCount;
+        const waEl = document.getElementById('statWhatsappInquiries');
+        if (waEl) waEl.textContent = waCount;
         const syncedEl = document.getElementById('statSyncedSheet');
         if (syncedEl) syncedEl.textContent = syncedCount;
         const pendingEl = document.getElementById('statPendingSheet');
@@ -1096,54 +1732,58 @@
     }
 
     function selectCardFilter(filterType) {
+        activeCardFilter = filterType;
+        const chanFilter = document.getElementById('channelFilter');
         const syncFilter = document.getElementById('syncFilter');
         if (filterType === 'ALL') {
+            if (chanFilter) chanFilter.value = 'ALL';
             syncFilter.value = 'ALL';
-        } else if (filterType === 'SYNCED') {
-            syncFilter.value = 'SYNCED';
-        } else if (filterType === 'PENDING') {
-            syncFilter.value = 'PENDING';
+        } else if (filterType === 'VOICE') {
+            if (chanFilter) chanFilter.value = 'Ice Make V2 Voice Agent';
+            syncFilter.value = 'ALL';
+        } else if (filterType === 'WHATSAPP') {
+            if (chanFilter) chanFilter.value = 'WhatsApp Bot';
+            syncFilter.value = 'ALL';
         } else if (filterType === 'VERIFIED_SERIAL') {
+            if (chanFilter) chanFilter.value = 'ALL';
             syncFilter.value = 'ALL';
             document.getElementById('searchInput').value = '';
         }
 
         document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active-card'));
-        if (filterType === 'SYNCED') document.getElementById('cardSynced')?.classList.add('active-card');
-        else if (filterType === 'PENDING') document.getElementById('cardPending')?.classList.add('active-card');
+        if (filterType === 'VOICE') document.getElementById('cardVoice')?.classList.add('active-card');
+        else if (filterType === 'WHATSAPP') document.getElementById('cardWa')?.classList.add('active-card');
         else if (filterType === 'VERIFIED_SERIAL') document.getElementById('cardSerial')?.classList.add('active-card');
         else document.getElementById('cardAll')?.classList.add('active-card');
 
-        currentPage = 1;
-        renderTickets(filterType === 'VERIFIED_SERIAL');
-    }
-
-    function resetAndRender() {
+        rebuildDailyCounts();
         currentPage = 1;
         renderTickets();
     }
 
-    function getIssueClass(issueStr) {
-        const s = (issueStr || '').toLowerCase();
-        if (s.includes('cooling')) return 'issue-cooling';
-        if (s.includes('noise') || s.includes('vibration')) return 'issue-noise';
-        if (s.includes('gas') || s.includes('pressure')) return 'issue-gas';
-        if (s.includes('electrical') || s.includes('tripping')) return 'issue-electrical';
-        if (s.includes('water') || s.includes('defrost')) return 'issue-leakage';
-        if (s.includes('sensor') || s.includes('temperature')) return 'issue-sensor';
-        return 'issue-service';
+    function resetAndRender() {
+        const chanVal = document.getElementById('channelFilter')?.value || 'ALL';
+        if (activeCardFilter !== 'VERIFIED_SERIAL') {
+            document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active-card'));
+            if (chanVal === 'Ice Make V2 Voice Agent') document.getElementById('cardVoice')?.classList.add('active-card');
+            else if (chanVal === 'WhatsApp Bot') document.getElementById('cardWa')?.classList.add('active-card');
+            else document.getElementById('cardAll')?.classList.add('active-card');
+        }
+        rebuildDailyCounts();
+        currentPage = 1;
+        renderTickets();
     }
 
-    function renderTickets(onlyVerifiedSerial = false) {
-        const tbody = document.getElementById('ticketsTbody');
-        const emptyState = document.getElementById('emptyState');
+    function getFilteredTickets() {
         const search = document.getElementById('searchInput').value.toLowerCase().trim();
+        const chanFilter = document.getElementById('channelFilter')?.value || 'ALL';
         const langFilter = document.getElementById('langFilter').value;
         const issueFilter = document.getElementById('issueFilter').value;
         const prodFilter = document.getElementById('productFilter').value;
         const syncFilter = document.getElementById('syncFilter').value;
+        const onlyVerifiedSerial = activeCardFilter === 'VERIFIED_SERIAL';
 
-        const filtered = allTickets.filter(t => {
+        return allTickets.filter(t => {
             const matchSearch =
                 (t.ticket_number || '').toLowerCase().includes(search) ||
                 (t.customer_name || '').toLowerCase().includes(search) ||
@@ -1158,6 +1798,7 @@
                 (t.issue_type || '').toLowerCase().includes(search) ||
                 (t.assigned_engineer || '').toLowerCase().includes(search);
 
+            const matchChan = chanFilter === 'ALL' || t.source === chanFilter;
             const matchLang = langFilter === 'ALL' || t.language === langFilter;
             const matchProd = prodFilter === 'ALL' || (t.machine_model_no || '').toLowerCase().includes(prodFilter.toLowerCase());
             const matchIssue = issueFilter === 'ALL' || (t.issue_type || '').toLowerCase().includes(issueFilter.toLowerCase());
@@ -1166,9 +1807,27 @@
                 (syncFilter === 'PENDING' && !t.google_sheet_synced);
 
             const matchSerialOnly = !onlyVerifiedSerial || (t.machine_sr_no && t.machine_sr_no !== 'Not Provided' && t.machine_sr_no !== 'unknown');
+            const matchDate = !selectedCalendarDate || extractTicketDate(t.created_at) === selectedCalendarDate;
 
-            return matchSearch && matchLang && matchProd && matchIssue && matchSync && matchSerialOnly;
+            return matchSearch && matchChan && matchLang && matchProd && matchIssue && matchSync && matchSerialOnly && matchDate;
         });
+    }
+
+    function getIssueClass(issueStr) {
+        const s = (issueStr || '').toLowerCase();
+        if (s.includes('cooling')) return 'issue-cooling';
+        if (s.includes('noise') || s.includes('vibration')) return 'issue-noise';
+        if (s.includes('gas') || s.includes('pressure')) return 'issue-gas';
+        if (s.includes('electrical') || s.includes('tripping')) return 'issue-electrical';
+        if (s.includes('water') || s.includes('defrost')) return 'issue-leakage';
+        if (s.includes('sensor') || s.includes('temperature')) return 'issue-sensor';
+        return 'issue-service';
+    }
+
+    function renderTickets() {
+        const tbody = document.getElementById('ticketsTbody');
+        const emptyState = document.getElementById('emptyState');
+        const filtered = getFilteredTickets();
 
         const totalFiltered = filtered.length;
         const totalPages = Math.ceil(totalFiltered / PAGE_SIZE) || 1;
@@ -1182,6 +1841,18 @@
 
         if (totalFiltered === 0) {
             tbody.innerHTML = '';
+            const emptyTitle = document.getElementById('emptyStateTitle');
+            const emptySub = document.getElementById('emptyStateSubtitle');
+            const emptyClearBtn = document.getElementById('emptyStateClearDateBtn');
+            if (selectedCalendarDate) {
+                if (emptyTitle) emptyTitle.textContent = `No Complaints Found on ${formatDisplayDate(selectedCalendarDate)}`;
+                if (emptySub) emptySub.textContent = `There are no Ice Make V2 complaints matching the selected date and filters.`;
+                if (emptyClearBtn) emptyClearBtn.style.display = 'inline-flex';
+            } else {
+                if (emptyTitle) emptyTitle.textContent = 'No Customer Complaints Found';
+                if (emptySub) emptySub.textContent = 'Complaints registered via Ice Make Deep Freezer Dashboard will automatically appear here live.';
+                if (emptyClearBtn) emptyClearBtn.style.display = 'none';
+            }
             emptyState.style.display = 'block';
             document.getElementById('paginationControls').style.display = 'none';
             return;
@@ -1195,8 +1866,20 @@
             const langCode = t.language || 'en';
             const langName = LANG_NAMES[langCode] || langCode.toUpperCase();
 
+            const isWhatsApp = t.source === 'WhatsApp Bot';
+            const channelPillHtml = isWhatsApp
+                ? `<span style="background: #dcfce7; color: #15803d; padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 0.7rem; display: inline-flex; align-items: center; gap: 4px;"><i class="fa-brands fa-whatsapp"></i> WhatsApp</span>`
+                : `<span style="background: #e0f2fe; color: #0369a1; padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 0.7rem; display: inline-flex; align-items: center; gap: 4px;"><i class="fa-solid fa-microphone"></i> Voice</span>`;
+
             let mediaHtml = '';
-            if (t.recording_url) {
+            if (isWhatsApp) {
+                const msgCount = (t.messages || []).length;
+                mediaHtml = `
+                    <button type="button" onclick="openChatModal('${t.id}')" style="background: #25d366; color: white; border: none; padding: 6px 12px; border-radius: 10px; font-weight: 700; font-size: 0.78rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(37,211,102,0.28);">
+                        <i class="fa-brands fa-whatsapp" style="font-size: 0.95rem;"></i> View Chat (${msgCount})
+                    </button>
+                `;
+            } else if (t.recording_url) {
                 mediaHtml = `
                     <div style="display: flex; align-items: center; gap: 8px;">
                         <button class="play-ticket-btn ${isPlaying ? 'playing' : ''}" data-ticket-id="${t.id}" onclick="playTicketAudio('${t.id}', '${t.recording_url}', '${t.ticket_number}', '${(t.customer_name || 'Customer').replace(/'/g, "\\'")}')">
@@ -1231,7 +1914,8 @@
                 <tr>
                     <td>
                         <span class="ticket-badge">${t.ticket_number}</span>
-                        <div style="margin-top: 4px;">
+                        <div style="margin-top: 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                            ${channelPillHtml}
                             <span class="lang-badge lang-${langCode}">${langName}</span>
                         </div>
                     </td>
@@ -1461,15 +2145,62 @@
         if (e.target.id === 'detailModal') closeDetailModal();
     }
 
-    // Multi-Column Excel Export (SheetJS)
+    function openChatModal(ticketId) {
+        const ticket = allTickets.find(t => t.id == ticketId);
+        if (!ticket) return;
+
+        document.getElementById("chatModalTitle").textContent = `${ticket.customer_name} (${ticket.ticket_number})`;
+        document.getElementById("chatModalSub").textContent = `WhatsApp Mobile: ${ticket.registered_mobile || ticket.caller_phone}`;
+
+        const container = document.getElementById("chatMessagesContainer");
+        const messages = ticket.messages || [];
+
+        if (messages.length === 0) {
+            container.innerHTML = `
+                <div style="text-align: center; padding: 2rem; color: #64748b;">
+                    <i class="fa-brands fa-whatsapp" style="font-size: 2.5rem; margin-bottom: 0.5rem; color: #25d366;"></i>
+                    <p style="font-weight: 600;">No chat messages recorded yet.</p>
+                </div>
+            `;
+        } else {
+            container.innerHTML = messages.map(m => {
+                const isInbound = m.direction === 'inbound';
+                const timeStr = m.timestamp ? m.timestamp.split('T')[1]?.substring(0, 5) || '' : '';
+                return `
+                    <div style="align-self: ${isInbound ? 'flex-start' : 'flex-end'}; max-width: 80%; background: ${isInbound ? '#ffffff' : '#dcf8c6'}; padding: 0.6rem 0.9rem; border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); font-size: 0.88rem; color: #0f172a;">
+                        <div style="font-weight: 600; font-size: 0.75rem; color: ${isInbound ? '#075e54' : '#128c7e'}; margin-bottom: 2px;">
+                            ${isInbound ? 'Customer' : 'Ice Make Bot'}
+                        </div>
+                        <div style="line-height: 1.4; white-space: pre-wrap;">${m.content || ''}</div>
+                        <div style="font-size: 0.7rem; color: #94a3b8; text-align: right; margin-top: 4px;">${timeStr}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        document.getElementById("chatModal").style.display = "flex";
+    }
+
+    function closeChatModal() {
+        document.getElementById("chatModal").style.display = "none";
+    }
+
+    // Multi-Column Excel Export (SheetJS) — Voice & WhatsApp sheets
     function exportToExcel() {
-        if (!allTickets || allTickets.length === 0) {
-            alert("No V2 complaint data available to export.");
+        const exportList = getFilteredTickets();
+        if (!exportList || exportList.length === 0) {
+            alert(selectedCalendarDate
+                ? `No V2 complaint data available for ${formatDisplayDate(selectedCalendarDate)} to export.`
+                : "No V2 complaint data available to export.");
             return;
         }
 
-        const rows = allTickets.map((t, idx) => ({
+        const voiceTickets = exportList.filter(t => t.source !== 'WhatsApp Bot');
+        const whatsappTickets = exportList.filter(t => t.source === 'WhatsApp Bot');
+
+        const voiceRows = voiceTickets.map((t, idx) => ({
             "S.No": idx + 1,
+            "Channel": "Voice Bot",
             "Ticket Number": t.ticket_number || '',
             "Language": LANG_NAMES[t.language] || t.language || 'English',
             "Customer Name": t.customer_name || 'Customer',
@@ -1488,44 +2219,43 @@
             "Call Duration (sec)": t.call_duration || 0,
             "Call Status": t.call_status || 'ANSWERED',
             "Recording URL": t.recording_url || 'No Audio Recording',
-            "Google Sheet Synced": t.google_sheet_synced ? 'Yes (Synced)' : 'No (Pending)',
+            "Date & Time (IST)": t.created_at || ''
+        }));
+
+        const whatsappRows = whatsappTickets.map((t, idx) => ({
+            "S.No": idx + 1,
+            "Channel": "WhatsApp Bot",
+            "Ticket Number": t.ticket_number || '',
+            "Customer Name": t.customer_name || 'WhatsApp Customer',
+            "WhatsApp Mobile": t.registered_mobile || t.caller_phone || '',
+            "City / State": t.city_state || 'Not Provided',
+            "Pincode": t.pin_code || '',
+            "Address": t.address || '',
+            "Machine Serial Number": t.machine_sr_no || 'Not Provided',
+            "Product / Machine Model": t.machine_model_no || 'Deep Freezer',
+            "Issue Category": t.issue_type || 'WhatsApp Inquiry',
+            "Issue Description": t.issue_description || '',
+            "Assigned State Engineer": t.assigned_engineer || 'Not Assigned',
+            "Engineer Contact": t.engineer_phone || '',
+            "Total Chat Messages": (t.messages || []).length,
+            "Bot Status": t.call_status || 'TICKET_GENERATED',
             "Date & Time (IST)": t.created_at || ''
         }));
 
         const wb = XLSX.utils.book_new();
-        const ws = XLSX.utils.json_to_sheet(rows);
+        const wsVoice = XLSX.utils.json_to_sheet(voiceRows.length > 0 ? voiceRows : [{ "Status": "No Voice Bot Records Found" }]);
+        XLSX.utils.book_append_sheet(wb, wsVoice, "Voice Agent Data");
 
-        ws['!cols'] = [
-            { wch: 6 },  // S.No
-            { wch: 18 }, // Ticket Number
-            { wch: 18 }, // Language
-            { wch: 22 }, // Customer Name
-            { wch: 18 }, // Registered Mobile
-            { wch: 22 }, // Real SIM Caller
-            { wch: 18 }, // State
-            { wch: 18 }, // City
-            { wch: 12 }, // Pincode
-            { wch: 28 }, // Address
-            { wch: 24 }, // Machine Serial Number
-            { wch: 22 }, // Machine Model
-            { wch: 28 }, // Issue Category
-            { wch: 50 }, // Issue Description
-            { wch: 20 }, // Assigned Engineer
-            { wch: 18 }, // Engineer Contact
-            { wch: 16 }, // Duration
-            { wch: 14 }, // Status
-            { wch: 55 }, // Recording URL
-            { wch: 20 }, // Sheet Synced
-            { wch: 22 }  // Date & Time
-        ];
+        const wsWa = XLSX.utils.json_to_sheet(whatsappRows.length > 0 ? whatsappRows : [{ "Status": "No WhatsApp Bot Records Found" }]);
+        XLSX.utils.book_append_sheet(wb, wsWa, "WhatsApp Bot Data");
 
-        XLSX.utils.book_append_sheet(wb, ws, "Ice Make V2 Complaints");
-        const todayStr = new Date().toISOString().split('T')[0];
-        XLSX.writeFile(wb, `ICEMAKE_V2_Voice_Complaints_Report_${todayStr}.xlsx`);
+        const suffix = selectedCalendarDate || getISTDateString(0);
+        XLSX.writeFile(wb, `ICEMAKE_V2_Complaints_Report_${suffix}.xlsx`);
     }
 
     // Event Listeners
     document.getElementById('searchInput').addEventListener('input', resetAndRender);
+    document.getElementById('channelFilter').addEventListener('change', resetAndRender);
     document.getElementById('langFilter').addEventListener('change', resetAndRender);
     document.getElementById('issueFilter').addEventListener('change', resetAndRender);
     document.getElementById('productFilter').addEventListener('change', resetAndRender);
@@ -1537,6 +2267,7 @@
     });
 
     // Initial load
+    renderCalendarGrid();
     fetchTickets(false);
 
     // Safe 30s auto-refresh

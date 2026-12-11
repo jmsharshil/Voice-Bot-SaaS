@@ -589,19 +589,34 @@ class SarvamAgentService:
         if campaign_id:
             agent_vars["campaign_id"] = str(campaign_id)
 
-        payload = {
-            "app_config": {
-                "app_id": app_id,
-                "version_filter": "latest",
-                "connection_config": {
-                    "connection_id": connection_id,
-                    "agent_phone_number": agent_phone
-                },
-                "agent_variables": agent_vars,
-                "webhook_config": {
-                    "url": callback_url
-                }
+        # Check if this SarvamAgent has an active pinned commit/version mapping in Django Admin
+        pinned_version = None
+        if sarvam_agent:
+            try:
+                from conversations.models import SarvamAgentVersionMapping
+                pinned_version = SarvamAgentVersionMapping.get_pinned_version(sarvam_agent)
+            except Exception as ver_err:
+                logger.warning(f"⚠️ [SARVAM VERSION PIN LOOKUP WARNING]: {ver_err}")
+
+        app_config = {
+            "app_id": app_id,
+            "connection_config": {
+                "connection_id": connection_id,
+                "agent_phone_number": agent_phone
             },
+            "agent_variables": agent_vars,
+            "webhook_config": {
+                "url": callback_url
+            }
+        }
+        if pinned_version is not None:
+            app_config["app_version"] = int(pinned_version)
+            logger.info(f"📌 [SARVAM VERSION PIN]: Agent '{sarvam_agent.name}' -> using pinned commit version {pinned_version}")
+        else:
+            app_config["version_filter"] = "latest"
+
+        payload = {
+            "app_config": app_config,
             "user_config": {
                 "user_phone_number": formatted_phone
             }

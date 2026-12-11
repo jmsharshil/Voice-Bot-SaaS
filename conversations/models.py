@@ -717,6 +717,58 @@ class KylasCityAgentMapping(models.Model):
         ordering = ["city_name"]
 
 
+class SarvamAgentVersionMapping(models.Model):
+    """
+    Per-Agent Sarvam Commit / Version Mapping (just like KylasCityAgentMapping).
+    When an active mapping exists for a SarvamAgent, outbound calls strictly play
+    that pinned commit version (`app_version: <int>`).
+    When no mapping exists or `is_active=False`, calls fall back to `version_filter: "latest"`.
+    """
+    sarvam_agent = models.OneToOneField(
+        SarvamAgent,
+        on_delete=models.CASCADE,
+        related_name="version_mapping",
+        help_text="Sarvam Voice Agent whose calls should run on a specific commit/version number"
+    )
+    version_number = models.PositiveIntegerField(
+        help_text="Preferred Sarvam commit/version number in digits (e.g. 3, 5, 28)"
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text="Checked = strictly use this version number. Unchecked = fall back to latest working version."
+    )
+    notes = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text="Optional remarks (e.g. 'Client approved commit v28')"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def get_pinned_version(cls, sarvam_agent):
+        """Returns int version_number if an active mapping exists for this agent, else None."""
+        if not sarvam_agent or not getattr(sarvam_agent, "id", None):
+            return None
+        try:
+            mapping = cls.objects.filter(sarvam_agent_id=sarvam_agent.id, is_active=True).only("version_number").first()
+            if mapping and mapping.version_number:
+                return int(mapping.version_number)
+        except Exception:
+            pass
+        return None
+
+    def __str__(self):
+        status = "Active" if self.is_active else "Inactive (using latest)"
+        return f"{self.sarvam_agent.name} -> v{self.version_number} ({status})"
+
+    class Meta:
+        verbose_name = "Sarvam Agent Version Mapping"
+        verbose_name_plural = "Sarvam Agent Version Mappings"
+        ordering = ["sarvam_agent__name"]
+
+
 class KylasWebhookConfig(models.Model):
     """
     Global control settings for third-party / Kylas CRM webhook calling.
