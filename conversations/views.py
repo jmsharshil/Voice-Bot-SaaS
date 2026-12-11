@@ -2168,11 +2168,14 @@ def sarvam_cdr_webhook(request):
                         if rec.summary.get("call_summary") or str(rec.summary.get("final_status") or "").upper() in {"ANSWERED", "COMPLETED", "INTERESTED", "HIGH_INTENT", "NOT_INTERESTED", "CALLBACK", "GENERAL_INQUIRY", "MISMATCH"}:
                             has_real_sum = True
 
+                    has_tx = bool(rec.transcript and len(str(rec.transcript).strip()) > 2)
+                    has_tags = isinstance(rec.summary, dict) and bool(rec.summary.get("tags"))
                     is_ans = (
-                        (rec.duration_seconds >= 3.0 and str(rec.status).upper() not in CDR_MISSED_STATUSES)
+                        has_real_sum
+                        or has_tags
+                        or (rec.duration_seconds >= 2.0 and str(rec.status).upper() not in CDR_MISSED_STATUSES)
                         or (str(rec.status).upper() in {"ANSWERED", "COMPLETED", "INTERESTED", "HIGH_INTENT", "NOT_INTERESTED", "CALLBACK", "GENERAL_INQUIRY", "MISMATCH"} and rec.duration_seconds > 0)
                         or (has_tx and str(rec.status).upper() not in CDR_MISSED_STATUSES)
-                        or (has_real_sum and rec.duration_seconds >= 2.0)
                     )
 
                     if stage_num == 1:
@@ -4131,12 +4134,14 @@ def classify_sarvam_lead_status(status=None, summary=None, transcript=None, dura
     if any(p in text for p in high_intent_patterns):
         return "INTERVIEW"
 
-    # 5. Short calls with minimal conversation
-    if dur < 8:
-        return "NOT_INTERESTED"
+    # 5. Any call with a transcript, AI summary, tags, or 2s+ talk is a Completed call (not Not Interested)
+    has_any_summary_or_tags = isinstance(summary, dict) and bool(summary.get("call_summary") or summary.get("tags"))
+    has_any_tx = bool(transcript and len(str(transcript).strip()) > 2)
+    if has_any_summary_or_tags or has_any_tx or dur >= 2.0:
+        return "COMPLETED"
 
-    # 6. Engaged answered calls without explicit intent -> Neutral Completed Call
-    return "COMPLETED"
+    # 6. Very short (< 2s) calls with no conversation -> No Answer
+    return "NO_ANSWER"
 
 
 def _get_requirement_str(summary_dict, raw_pos=None):
@@ -4386,28 +4391,17 @@ def sarvam_leads_data(request, agent_slug=None):
             (Q(campaign__isnull=True) & Q(call_type="Outbound Call"))
         ).values_list("id", flat=True))
 
-        # 3. Excel uploaded campaign calls: deduplicate per campaign & phone so 200 uploaded numbers = 200 count
-        camp_recs = agent_qs.filter(
-            Q(campaign__isnull=False) |
-            Q(call_type__icontains="campaign") |
-            Q(call_type__icontains="excel")
-        ).order_by("id")
-
-        camp_groups = defaultdict(list)
-        for r in camp_recs.values("id", "campaign_id", "call_type", "phone_number"):
-            c_type = r.get("call_type") or ""
-            camp_key = r.get("campaign_id")
-            if not camp_key:
-                match = re.search(r"Campaign\s*#?\s*\d+", c_type, re.IGNORECASE)
-                camp_key = match.group(0).lower() if match else c_type.lower()
-            clean_p = "".join(filter(str.isdigit, str(r.get("phone_number") or "")))[-10:]
-            camp_groups[(camp_key, clean_p)].append(r["id"])
-
-        # Keep the latest attempt for each uploaded Excel contact
-        camp_unique_ids = set(ids[-1] for ids in camp_groups.values())
+        # 3. Excel uploaded campaign calls: show ALL call attempts (Stage 1, Stage 2, Stage 3) on dashboard
+        camp_all_ids = set(
+            agent_qs.filter(
+                Q(campaign__isnull=False) |
+                Q(call_type__icontains="campaign") |
+                Q(call_type__icontains="excel")
+            ).values_list("id", flat=True)
+        )
 
         # Merge allowed records
-        allowed_call_ids = inbound_ids | single_dashboard_ids | camp_unique_ids
+        allowed_call_ids = inbound_ids | single_dashboard_ids | camp_all_ids
         agent_qs = agent_qs.filter(id__in=allowed_call_ids)
 
     search_q = (request.GET.get("search") or "").strip()
@@ -6086,11 +6080,25 @@ def _sync_lead_call_outcome(lead, stage_num, sarvam_agent):
         "GENERAL_INQUIRY", "MISMATCH"
     }
 
-    has_tx = bool(call_rec.transcript and len(str(call_rec.transcript).strip()) > 10)
+    has_tx = bool(call_rec.transcript and len(str(call_rec.transcript).strip()) > 2)
     has_real_sum = False
     if isinstance(call_rec.summary, dict):
-        if call_rec.summary.get("call_summary") or str(call_rec.summary.get("final_status") or "").upper() in ANSWERED_STATUSES:
+        if (
+            call_rec.summary.get("call_summary")
+            or call_rec.summary.get("tags")
+            or str(call_rec.summary.get("final_status") or "").upper() in ANSWERED_STATUSES
+        ):
             has_real_sum = True
+
+    # If the local webhook/record already confirmed this call was answered (or has AI summary/tags/transcript/2s+ talk),
+    # return True immediately and NEVER let a stale/incomplete Analytics API item overwrite it to NO_ANSWER.
+    if (
+        has_real_sum
+        or (status_upper in ANSWERED_STATUSES and (call_rec.duration_seconds > 0 or has_tx))
+        or (call_rec.duration_seconds >= 2.0 and status_upper not in MISSED_STATUSES)
+        or (has_tx and status_upper not in MISSED_STATUSES)
+    ):
+        return True
 
     # Try matching with remote Sarvam Analytics API to fetch exact telecom duration and recording
     try:
@@ -6145,20 +6153,21 @@ def _sync_lead_call_outcome(lead, stage_num, sarvam_agent):
 
         if matched_item:
             dur = float(matched_item.get("duration_in_seconds") or 0)
-            call_rec.duration_seconds = dur
+            if dur > (call_rec.duration_seconds or 0.0):
+                call_rec.duration_seconds = dur
             call_rec.interaction_id = matched_item.get("interaction_id") or call_rec.interaction_id
             call_rec.audio_url = matched_item.get("audio_url") or call_rec.audio_url
             agent_vars = matched_item.get("agent_variables", {}) or {}
             call_sum = agent_vars.get("call_summary") or {}
-            
+
             remote_status = str(matched_item.get("status") or (call_sum.get("final_status") if isinstance(call_sum, dict) else "") or "").upper()
-            if dur >= 3.0 or remote_status in ANSWERED_STATUSES:
-                call_rec.status = remote_status if remote_status in ANSWERED_STATUSES else "COMPLETED"
-            else:
+            if dur >= 3.0 or remote_status in ANSWERED_STATUSES or call_rec.duration_seconds >= 3.0:
+                call_rec.status = remote_status if remote_status in ANSWERED_STATUSES else (status_upper if status_upper in ANSWERED_STATUSES else "COMPLETED")
+            elif status_upper not in ANSWERED_STATUSES and not has_tx and not has_real_sum:
                 call_rec.status = remote_status if remote_status in {"NO_ANSWER", "BUSY", "FAILED", "UNREACHABLE", "CANCELLED", "MISSED", "REJECTED", "NOT_ANSWERED", "TIMEOUT"} else "NO_ANSWER"
                 call_rec.duration_seconds = 0.0
-                
-            if isinstance(call_sum, dict) and call_sum:
+
+            if isinstance(call_sum, dict) and call_sum and not has_real_sum:
                 call_rec.summary = call_sum
             call_rec.save()
     except Exception as e:
@@ -6167,11 +6176,25 @@ def _sync_lead_call_outcome(lead, stage_num, sarvam_agent):
     # Re-evaluate
     call_rec.refresh_from_db()
     status_upper = str(call_rec.status or "").upper()
-    has_tx = bool(call_rec.transcript and len(str(call_rec.transcript).strip()) > 10)
+    has_tx = bool(call_rec.transcript and len(str(call_rec.transcript).strip()) > 2)
     has_real_sum = False
     if isinstance(call_rec.summary, dict):
-        if call_rec.summary.get("call_summary") or str(call_rec.summary.get("final_status") or "").upper() in ANSWERED_STATUSES:
+        if (
+            call_rec.summary.get("call_summary")
+            or call_rec.summary.get("tags")
+            or str(call_rec.summary.get("final_status") or "").upper() in ANSWERED_STATUSES
+        ):
             has_real_sum = True
+
+    # If the local webhook/record already confirmed this call was answered (or has AI summary/tags/transcript/2s+ talk),
+    # return True immediately and NEVER let a stale/incomplete Analytics API item overwrite it to NO_ANSWER.
+    if (
+        has_real_sum
+        or (status_upper in ANSWERED_STATUSES and (call_rec.duration_seconds > 0 or has_tx))
+        or (call_rec.duration_seconds >= 2.0 and status_upper not in MISSED_STATUSES)
+        or (has_tx and status_upper not in MISSED_STATUSES)
+    ):
+        return True
 
     has_user_speech = False
     if call_rec.transcript:
@@ -6180,12 +6203,12 @@ def _sync_lead_call_outcome(lead, stage_num, sarvam_agent):
             has_user_speech = True
 
     carrier_missed = {"BUSY", "FAILED", "UNREACHABLE", "REJECTED", "CANCELLED", "TIMEOUT"}
-    if has_user_speech or \
+    if has_real_sum or \
+       has_user_speech or \
        (call_rec.duration_seconds >= 8.0 and status_upper not in carrier_missed) or \
-       (call_rec.duration_seconds >= 3.0 and status_upper not in MISSED_STATUSES) or \
+       (call_rec.duration_seconds >= 2.0 and status_upper not in MISSED_STATUSES) or \
        (status_upper in ANSWERED_STATUSES and call_rec.duration_seconds > 0) or \
-       (has_tx and status_upper not in MISSED_STATUSES) or \
-       (has_real_sum and call_rec.duration_seconds >= 2.0):
+       (has_tx and status_upper not in MISSED_STATUSES):
         return True
 
     # Mark as NO_ANSWER if still unsettled or 0s duration without transcript
