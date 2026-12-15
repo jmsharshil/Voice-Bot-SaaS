@@ -5035,36 +5035,14 @@ def sarvam_leads_export_api(request, agent_slug=None):
 
         agent_qs = agent_qs.filter(subuser_q)
 
-    # Strict deduplication & source filter:
-    # 1. Inbound customer calls
-    inbound_ids = set(agent_qs.filter(call_type__icontains="inbound").values_list("id", flat=True))
-
-    # 2. Dashboard single calls
-    single_dashboard_ids = set(agent_qs.filter(
-        Q(call_type__in=["Outbound Call", "Live Call", "Test Call", "Dashboard Single Call"]) |
-        (Q(campaign__isnull=True) & Q(call_type="Outbound Call"))
-    ).values_list("id", flat=True))
-
-    # 3. Excel uploaded campaign calls: deduplicate per campaign & phone so unique uploaded contacts count once
-    camp_recs = agent_qs.filter(
-        Q(campaign__isnull=False) |
-        Q(call_type__icontains="campaign") |
-        Q(call_type__icontains="excel")
-    ).order_by("id")
-
-    camp_groups = defaultdict(list)
-    for r in camp_recs.values("id", "campaign_id", "call_type", "phone_number"):
-        c_type = r.get("call_type") or ""
-        camp_key = r.get("campaign_id")
-        if not camp_key:
-            match = re.search(r"Campaign\s*#?\s*\d+", c_type, re.IGNORECASE)
-            camp_key = match.group(0).lower() if match else c_type.lower()
-        clean_p = "".join(filter(str.isdigit, str(r.get("phone_number") or "")))[-10:]
-        camp_groups[(camp_key, clean_p)].append(r["id"])
-
-    camp_unique_ids = set(ids[-1] for ids in camp_groups.values())
-    allowed_call_ids = inbound_ids | single_dashboard_ids | camp_unique_ids
-    agent_qs = agent_qs.filter(id__in=allowed_call_ids)
+    # Optional source filter: only restrict if explicitly requested, otherwise export all agent leads
+    source_filter = (request.GET.get("source") or "").strip().lower()
+    if source_filter == "inbound":
+        agent_qs = agent_qs.filter(call_type__icontains="inbound")
+    elif source_filter == "campaign":
+        agent_qs = agent_qs.filter(
+            Q(campaign__isnull=False) | Q(call_type__icontains="campaign") | Q(call_type__icontains="excel")
+        )
 
     # Search filter
     search_q = (request.GET.get("search") or "").strip()
@@ -5076,7 +5054,7 @@ def sarvam_leads_export_api(request, agent_slug=None):
             Q(call_type__icontains=search_q)
         )
 
-    # Date filter (Activity calendar)
+    # Date filter (Activity calendar) — matches sarvam_leads_data() so all visible dashboard leads export
     date_q = (request.GET.get("date") or "").strip()
     target_date = None
     if date_q:
@@ -5085,25 +5063,20 @@ def sarvam_leads_export_api(request, agent_slug=None):
             agent_qs = agent_qs.filter(created_at__date=target_date)
         except Exception:
             pass
-    else:
-        days_back = request.GET.get("days")
-        if days_back and str(days_back).isdigit():
-            d_val = int(days_back)
-            if d_val > 0:
-                start_dt = timezone.now() - timedelta(days=d_val)
-                agent_qs = agent_qs.filter(created_at__gte=start_dt)
 
-    # Status filter
+    # Status filter (case-insensitive for PostgreSQL)
     status_q = (request.GET.get("status") or "").strip().upper()
     if status_q and status_q != "ALL":
+        from django.db.models.functions import Upper
+        agent_qs = agent_qs.annotate(_status_upper=Upper("status"))
         if status_q in ["INTERVIEW", "INTERESTED", "HIGH_INTENT"]:
-            agent_qs = agent_qs.filter(status__in=["INTERVIEW", "INTERESTED", "HIGH_INTENT", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"])
+            agent_qs = agent_qs.filter(_status_upper__in=["INTERVIEW", "INTERESTED", "HIGH_INTENT", "POSITIVE", "CONFIRMED", "BOOKING_CONFIRMED"])
         elif status_q in ["CALLBACK", "FOLLOW_UP"]:
-            agent_qs = agent_qs.filter(status__in=["CALLBACK", "FOLLOW_UP", "WHATSAPP"])
+            agent_qs = agent_qs.filter(_status_upper__in=["CALLBACK", "FOLLOW_UP", "WHATSAPP"])
         elif status_q in ["NOT_INTERESTED", "MISSED", "DROPPED"]:
-            agent_qs = agent_qs.filter(status__in=["NOT_INTERESTED", "NO_ANSWER", "MISSED", "MISMATCH", "BUSY", "FAILED", "CANCELLED", "TIMEOUT", "DECLINED", "REJECTED", "UNREACHABLE"])
+            agent_qs = agent_qs.filter(_status_upper__in=["NOT_INTERESTED", "NO_ANSWER", "MISSED", "MISMATCH", "BUSY", "FAILED", "CANCELLED", "TIMEOUT", "DECLINED", "REJECTED", "UNREACHABLE"])
         elif status_q == "MISMATCH":
-            agent_qs = agent_qs.filter(status__in=["MISMATCH", "ROLE_MISMATCH"])
+            agent_qs = agent_qs.filter(_status_upper__in=["MISMATCH", "ROLE_MISMATCH"])
 
     records = list(agent_qs.order_by("-created_at"))
 
@@ -7526,11 +7499,17 @@ def sarvam_campaign_export_full_api(request, campaign_id):
         status_text, call_summary, category = _extract_lead_status_and_reasons(lead)
         pref_store = _extract_preferred_store(lead)
 
-        # 3-way status mapping
-        if category in ["INTERESTED", "CALLBACK", "COMPLETED"]:
+        # Exact status mapping for Interest Status column
+        if category == "INTERESTED":
             interest_mapped = "Interested"
-        elif category in ["NOT_INTERESTED", "MISMATCH"]:
+        elif category == "CALLBACK":
+            interest_mapped = "Callback"
+        elif category == "COMPLETED":
+            interest_mapped = "Completed"
+        elif category == "NOT_INTERESTED":
             interest_mapped = "Not Interested"
+        elif category == "MISMATCH":
+            interest_mapped = "Mismatch"
         else:
             interest_mapped = "No Answer / Missed"
 
@@ -7588,9 +7567,18 @@ def sarvam_campaign_export_full_api(request, campaign_id):
                 if interest_mapped == "Interested":
                     cell.fill = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
                     cell.font = Font(color="166534", bold=True)
+                elif interest_mapped == "Callback":
+                    cell.fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+                    cell.font = Font(color="92400E", bold=True)
+                elif interest_mapped == "Completed":
+                    cell.fill = PatternFill(start_color="EFF6FF", end_color="EFF6FF", fill_type="solid")
+                    cell.font = Font(color="1E40AF", bold=True)
                 elif interest_mapped == "Not Interested":
                     cell.fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
                     cell.font = Font(color="991B1B", bold=True)
+                elif interest_mapped == "Mismatch":
+                    cell.fill = PatternFill(start_color="F3E8FF", end_color="F3E8FF", fill_type="solid")
+                    cell.font = Font(color="6B21A8", bold=True)
                 else:
                     cell.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
                     cell.font = Font(color="475569", bold=True)
