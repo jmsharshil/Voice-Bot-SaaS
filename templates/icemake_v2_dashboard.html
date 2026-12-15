@@ -254,20 +254,33 @@
             background: var(--card-bg);
             border: 1px solid var(--card-border);
             border-radius: 16px;
-            padding: 1.1rem 1.4rem;
+            padding: 1rem 1.25rem;
             margin-bottom: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+        }
+
+        .controls-top-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 1rem;
+            gap: 0.75rem;
             flex-wrap: wrap;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+        }
+
+        .controls-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            flex-wrap: wrap;
         }
 
         .search-box {
             position: relative;
-            flex: 1 1 320px;
-            min-width: 260px;
+            flex: 1 1 300px;
+            min-width: 240px;
         }
 
         .search-box i {
@@ -840,7 +853,8 @@
             position: absolute;
             top: calc(100% + 10px);
             right: 0;
-            width: 330px;
+            left: auto;
+            width: 332px;
             max-width: calc(100vw - 2rem);
             background: #ffffff;
             border: 1px solid #cbd5e1;
@@ -1003,6 +1017,17 @@
             z-index: 3;
         }
 
+        .cal-day-cell.in-range {
+            background: #e0f2fe !important;
+            border-color: #bae6fd !important;
+            border-radius: 6px;
+        }
+
+        .cal-day-cell.in-range .cal-day-num {
+            color: #0369a1 !important;
+            font-weight: 700 !important;
+        }
+
         .cal-day-cell.selected-day {
             background: linear-gradient(135deg, #0284c7, #38bdf8) !important;
             border-color: transparent !important;
@@ -1022,6 +1047,43 @@
             border-color: #ffffff !important;
         }
 
+        .cal-range-bar {
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            gap: 6px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 6px 8px;
+            margin-bottom: 10px;
+            font-size: 0.74rem;
+        }
+
+        .cal-range-box {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+
+        .cal-range-box span {
+            font-size: 0.65rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #64748b;
+            letter-spacing: 0.03em;
+        }
+
+        .cal-range-box strong {
+            color: #0f172a;
+            font-weight: 700;
+            font-size: 0.76rem;
+        }
+
+        .cal-range-box strong.active-val {
+            color: #0284c7;
+        }
+
         .calendar-popover-footer {
             display: flex;
             align-items: center;
@@ -1032,6 +1094,13 @@
             border-top: 1px dashed #e2e8f0;
             font-size: 0.72rem;
             color: var(--text-muted);
+        }
+
+        .cal-footer-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
         }
 
         .cal-clear-btn {
@@ -1050,6 +1119,23 @@
             background: #fee2e2;
             color: #dc2626;
             border-color: #fca5a5;
+        }
+
+        .cal-done-btn {
+            background: #0284c7;
+            border: 1px solid #0284c7;
+            color: #ffffff;
+            padding: 4px 10px;
+            border-radius: 7px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .cal-done-btn:hover {
+            background: #0369a1;
+            border-color: #0369a1;
         }
     </style>
     <script src="/static/js/auth_helper.js"></script>
@@ -1133,9 +1219,80 @@
 
     <!-- Controls -->
     <div class="controls-card">
-        <div class="search-box">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" id="searchInput" placeholder="Search by Ticket ID, Customer, Mobile, Serial No, City, Pincode, Issue...">
+        <div class="controls-top-row">
+            <div class="search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="searchInput" placeholder="Search by Ticket ID, Customer, Mobile, Serial No, City, Pincode, Issue...">
+            </div>
+
+            <div class="controls-actions">
+                <div id="activeDatePill" class="active-date-pill" title="Active calendar date filter">
+                    <i class="fa-solid fa-calendar-day"></i>
+                    <span id="activeDatePillText">--</span>
+                    <button type="button" onclick="clearCalendarFilter()" title="Clear date filter">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <div class="calendar-dropdown-wrap" id="calendarDropdownWrap">
+                    <button id="calendarToggleBtn" type="button" class="btn-calendar-toggle" onclick="toggleCalendarView(event)" title="Open Calendar View to select a date">
+                        <i class="fa-solid fa-calendar-days"></i>
+                        <span id="calendarToggleLabel">Calendar View</span>
+                    </button>
+
+                    <!-- Floating Calendar Popover (appears only on click) -->
+                    <div id="calendarPopover" class="calendar-popover" onclick="event.stopPropagation()">
+                        <div class="calendar-card-header">
+                            <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(-1)" title="Previous Month">
+                                <i class="fa-solid fa-chevron-left"></i>
+                            </button>
+                            <span class="calendar-month-label" id="calMonthYearLabel">Month Year</span>
+                            <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(1)" title="Next Month">
+                                <i class="fa-solid fa-chevron-right"></i>
+                            </button>
+                        </div>
+
+                        <div class="cal-range-bar">
+                            <div class="cal-range-box">
+                                <span>From Date</span>
+                                <strong id="calFromLabel">All Dates</strong>
+                            </div>
+                            <i class="fa-solid fa-arrow-right" style="color: #94a3b8; font-size: 0.72rem;"></i>
+                            <div class="cal-range-box" style="text-align: right;">
+                                <span>To Date</span>
+                                <strong id="calToLabel">--</strong>
+                            </div>
+                        </div>
+
+                        <div class="cal-weekdays-row">
+                            <span>SU</span><span>MO</span><span>TU</span><span>WE</span><span>TH</span><span>FR</span><span>SA</span>
+                        </div>
+                        <div class="cal-days-grid" id="calDaysGrid">
+                            <!-- Generated dynamically by JS -->
+                        </div>
+
+                        <div class="calendar-popover-footer">
+                            <span id="calPopoverHint">Click date (or From → To)</span>
+                            <div class="cal-footer-actions">
+                                <button type="button" id="calClearBtn" class="cal-clear-btn" onclick="clearCalendarFilter()" style="display: none;">
+                                    <i class="fa-solid fa-xmark"></i> Show All
+                                </button>
+                                <button type="button" id="calDoneBtn" class="cal-done-btn" onclick="closeCalendarPopover()">
+                                    Done
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <button id="refreshBtn" class="btn-refresh" onclick="fetchTickets(false)">
+                    <i id="refreshIcon" class="fa-solid fa-rotate-right"></i> Refresh
+                </button>
+
+                <button id="exportExcelBtn" class="btn-excel" onclick="exportToExcel()" title="Export V2 complaints to Excel">
+                    <i class="fa-solid fa-file-excel"></i> Export Excel
+                </button>
+            </div>
         </div>
 
         <div class="filter-group">
@@ -1184,56 +1341,6 @@
                 <option value="SYNCED">Sheet Synced</option>
                 <option value="PENDING">Pending</option>
             </select>
-
-            <div id="activeDatePill" class="active-date-pill" title="Active calendar date filter">
-                <i class="fa-solid fa-calendar-day"></i>
-                <span id="activeDatePillText">--</span>
-                <button type="button" onclick="clearCalendarFilter()" title="Clear date filter">
-                    <i class="fa-solid fa-xmark"></i>
-                </button>
-            </div>
-
-            <div class="calendar-dropdown-wrap" id="calendarDropdownWrap">
-                <button id="calendarToggleBtn" type="button" class="btn-calendar-toggle" onclick="toggleCalendarView(event)" title="Open Calendar View to select a date">
-                    <i class="fa-solid fa-calendar-days"></i>
-                    <span id="calendarToggleLabel">Calendar View</span>
-                </button>
-
-                <!-- Floating Calendar Popover (appears only on click) -->
-                <div id="calendarPopover" class="calendar-popover" onclick="event.stopPropagation()">
-                    <div class="calendar-card-header">
-                        <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(-1)" title="Previous Month">
-                            <i class="fa-solid fa-chevron-left"></i>
-                        </button>
-                        <span class="calendar-month-label" id="calMonthYearLabel">Month Year</span>
-                        <button type="button" class="cal-nav-btn" onclick="navCalendarMonth(1)" title="Next Month">
-                            <i class="fa-solid fa-chevron-right"></i>
-                        </button>
-                    </div>
-
-                    <div class="cal-weekdays-row">
-                        <span>SU</span><span>MO</span><span>TU</span><span>WE</span><span>TH</span><span>FR</span><span>SA</span>
-                    </div>
-                    <div class="cal-days-grid" id="calDaysGrid">
-                        <!-- Generated dynamically by JS -->
-                    </div>
-
-                    <div class="calendar-popover-footer">
-                        <span>Click any date to filter</span>
-                        <button type="button" id="calClearBtn" class="cal-clear-btn" onclick="clearCalendarFilter()" style="display: none;">
-                            <i class="fa-solid fa-xmark"></i> Show All
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <button id="refreshBtn" class="btn-refresh" onclick="fetchTickets(false)">
-                <i id="refreshIcon" class="fa-solid fa-rotate-right"></i> Refresh
-            </button>
-
-            <button id="exportExcelBtn" class="btn-excel" onclick="exportToExcel()" title="Export V2 complaints to Excel">
-                <i class="fa-solid fa-file-excel"></i> Export Excel
-            </button>
         </div>
     </div>
 
@@ -1363,12 +1470,36 @@
     let activeCardFilter = 'ALL';
     const PAGE_SIZE = 20;
 
-    // ── INTERACTIVE CALENDAR STATE ──
-    let selectedCalendarDate = null; // Format: 'YYYY-MM-DD' or null for all dates
+    // ── INTERACTIVE CALENDAR STATE (Single Date + From-To Range) ──
+    let selectedFromDate = null; // Format: 'YYYY-MM-DD' or null for all dates
+    let selectedToDate = null;   // Format: 'YYYY-MM-DD' or null for single date
     let calendarCurrentYear = new Date().getFullYear();
     let calendarCurrentMonth = new Date().getMonth(); // 0-11
     let hasUserNavigatedCalendar = false;
     let dailyCountsMap = {}; // { 'YYYY-MM-DD': count }
+
+    function isDateInActiveFilter(dateStr) {
+        if (!selectedFromDate) return true;
+        if (!dateStr) return false;
+        if (!selectedToDate || selectedToDate === selectedFromDate) {
+            return dateStr === selectedFromDate;
+        }
+        return dateStr >= selectedFromDate && dateStr <= selectedToDate;
+    }
+
+    function getActiveDateSummaryLabel() {
+        if (!selectedFromDate) return null;
+        if (!selectedToDate || selectedToDate === selectedFromDate) {
+            return formatDisplayDate(selectedFromDate);
+        }
+        return `${formatDisplayDate(selectedFromDate)} → ${formatDisplayDate(selectedToDate)}`;
+    }
+
+    function getActiveDateExportSuffix() {
+        if (!selectedFromDate) return getISTDateString(0);
+        if (!selectedToDate || selectedToDate === selectedFromDate) return selectedFromDate;
+        return `${selectedFromDate}_to_${selectedToDate}`;
+    }
 
     const CAL_MONTH_NAMES = [
         'January', 'February', 'March', 'April', 'May', 'June',
@@ -1447,20 +1578,37 @@
         updateCalendarFilterUI();
     }
 
+    function positionCalendarPopover() {
+        const wrap = document.getElementById('calendarDropdownWrap');
+        const popover = document.getElementById('calendarPopover');
+        if (!wrap || !popover || !wrap.getBoundingClientRect) return;
+        const rect = wrap.getBoundingClientRect();
+        const popWidth = Math.min(332, (window.innerWidth || 1280) - 32);
+        // Align right if there's enough space to the left; otherwise align left so it never clips
+        if (rect.right >= popWidth + 16) {
+            popover.style.right = '0';
+            popover.style.left = 'auto';
+        } else {
+            popover.style.left = '0';
+            popover.style.right = 'auto';
+        }
+    }
+
     function toggleCalendarView(event) {
         if (event) event.stopPropagation();
         const popover = document.getElementById('calendarPopover');
         const btn = document.getElementById('calendarToggleBtn');
         if (!popover || !btn) return;
         const isOpen = popover.classList.toggle('open');
-        btn.classList.toggle('active', isOpen || Boolean(selectedCalendarDate));
+        if (isOpen) positionCalendarPopover();
+        btn.classList.toggle('active', isOpen || Boolean(selectedFromDate));
     }
 
     function closeCalendarPopover() {
         const popover = document.getElementById('calendarPopover');
         const btn = document.getElementById('calendarToggleBtn');
         if (popover) popover.classList.remove('open');
-        if (btn) btn.classList.toggle('active', Boolean(selectedCalendarDate));
+        if (btn) btn.classList.toggle('active', Boolean(selectedFromDate));
     }
 
     function navCalendarMonth(delta) {
@@ -1498,7 +1646,11 @@
             const classes = ['cal-day-cell'];
             if (dayStr === todayStr) classes.push('today');
             if (count > 0) classes.push('has-activity');
-            if (dayStr === selectedCalendarDate) classes.push('selected-day');
+
+            const isEndpoint = dayStr === selectedFromDate || dayStr === selectedToDate;
+            const isBetween = Boolean(selectedFromDate && selectedToDate && dayStr > selectedFromDate && dayStr < selectedToDate);
+            if (isEndpoint) classes.push('selected-day');
+            else if (isBetween) classes.push('in-range');
 
             const titleText = count > 0
                 ? `${formatDisplayDate(dayStr)} — ${count} complaint${count > 1 ? 's' : ''}`
@@ -1524,26 +1676,41 @@
         }
         hasUserNavigatedCalendar = true;
 
-        if (selectedCalendarDate === dateStr) {
-            selectedCalendarDate = null;
+        if (!selectedFromDate || (selectedFromDate && selectedToDate)) {
+            // Start a fresh selection (immediately filters single date)
+            selectedFromDate = dateStr;
+            selectedToDate = null;
+        } else if (dateStr === selectedFromDate) {
+            // Re-clicking same date confirms single-date filter and closes popover
+            selectedToDate = dateStr;
+            renderCalendarGrid();
+            updateCalendarFilterUI();
+            closeCalendarPopover();
+            currentPage = 1;
+            renderTickets();
+            return;
+        } else if (dateStr < selectedFromDate) {
+            selectedToDate = selectedFromDate;
+            selectedFromDate = dateStr;
         } else {
-            selectedCalendarDate = dateStr;
-            const parts = dateStr.split('-');
-            if (parts.length === 3) {
-                calendarCurrentYear = parseInt(parts[0], 10);
-                calendarCurrentMonth = parseInt(parts[1], 10) - 1;
-            }
+            selectedToDate = dateStr;
+        }
+
+        const parts = dateStr.split('-');
+        if (parts.length === 3) {
+            calendarCurrentYear = parseInt(parts[0], 10);
+            calendarCurrentMonth = parseInt(parts[1], 10) - 1;
         }
 
         renderCalendarGrid();
         updateCalendarFilterUI();
-        closeCalendarPopover();
         currentPage = 1;
         renderTickets();
     }
 
     function clearCalendarFilter() {
-        selectedCalendarDate = null;
+        selectedFromDate = null;
+        selectedToDate = null;
         renderCalendarGrid();
         updateCalendarFilterUI();
         closeCalendarPopover();
@@ -1558,18 +1725,56 @@
         const toggleBtn = document.getElementById('calendarToggleBtn');
         const popover = document.getElementById('calendarPopover');
         const exportBtn = document.getElementById('exportExcelBtn');
+        const fromLabel = document.getElementById('calFromLabel');
+        const toLabel = document.getElementById('calToLabel');
+        const hintEl = document.getElementById('calPopoverHint');
 
-        if (selectedCalendarDate) {
-            const countOnDate = dailyCountsMap[selectedCalendarDate] || 0;
-            const niceDate = formatDisplayDate(selectedCalendarDate);
+        if (selectedFromDate) {
+            const totalInRange = Object.keys(dailyCountsMap).reduce(
+                (sum, d) => (isDateInActiveFilter(d) ? sum + (dailyCountsMap[d] || 0) : sum),
+                0
+            );
+            const summaryLabel = getActiveDateSummaryLabel();
+
+            if (fromLabel) {
+                fromLabel.textContent = formatDisplayDate(selectedFromDate);
+                fromLabel.classList.add('active-val');
+            }
+            if (toLabel) {
+                if (selectedToDate && selectedToDate !== selectedFromDate) {
+                    toLabel.textContent = formatDisplayDate(selectedToDate);
+                    toLabel.classList.add('active-val');
+                } else if (selectedToDate === selectedFromDate) {
+                    toLabel.textContent = formatDisplayDate(selectedFromDate);
+                    toLabel.classList.add('active-val');
+                } else {
+                    toLabel.textContent = 'Pick To Date';
+                    toLabel.classList.remove('active-val');
+                }
+            }
+            if (hintEl) {
+                hintEl.textContent = !selectedToDate
+                    ? 'Click another date for range, or Done'
+                    : 'Click any date to start new range';
+            }
+
             if (pill && pillText) {
-                pillText.textContent = `${niceDate} (${countOnDate})`;
+                pillText.textContent = `${summaryLabel} (${totalInRange})`;
                 pill.style.display = 'inline-flex';
             }
             if (clearBtn) clearBtn.style.display = 'inline-flex';
             if (toggleBtn) toggleBtn.classList.add('active');
-            if (exportBtn) exportBtn.title = `Export complaints for ${niceDate} to Excel`;
+            if (exportBtn) exportBtn.title = `Export complaints for ${summaryLabel} to Excel`;
         } else {
+            if (fromLabel) {
+                fromLabel.textContent = 'All Dates';
+                fromLabel.classList.remove('active-val');
+            }
+            if (toLabel) {
+                toLabel.textContent = '--';
+                toLabel.classList.remove('active-val');
+            }
+            if (hintEl) hintEl.textContent = 'Click date (or From → To)';
             if (pill) pill.style.display = 'none';
             if (clearBtn) clearBtn.style.display = 'none';
             if (toggleBtn && (!popover || !popover.classList.contains('open'))) {
@@ -1807,7 +2012,7 @@
                 (syncFilter === 'PENDING' && !t.google_sheet_synced);
 
             const matchSerialOnly = !onlyVerifiedSerial || (t.machine_sr_no && t.machine_sr_no !== 'Not Provided' && t.machine_sr_no !== 'unknown');
-            const matchDate = !selectedCalendarDate || extractTicketDate(t.created_at) === selectedCalendarDate;
+            const matchDate = !selectedFromDate || isDateInActiveFilter(extractTicketDate(t.created_at));
 
             return matchSearch && matchChan && matchLang && matchProd && matchIssue && matchSync && matchSerialOnly && matchDate;
         });
@@ -1844,9 +2049,10 @@
             const emptyTitle = document.getElementById('emptyStateTitle');
             const emptySub = document.getElementById('emptyStateSubtitle');
             const emptyClearBtn = document.getElementById('emptyStateClearDateBtn');
-            if (selectedCalendarDate) {
-                if (emptyTitle) emptyTitle.textContent = `No Complaints Found on ${formatDisplayDate(selectedCalendarDate)}`;
-                if (emptySub) emptySub.textContent = `There are no Ice Make V2 complaints matching the selected date and filters.`;
+            if (selectedFromDate) {
+                const labelRange = getActiveDateSummaryLabel();
+                if (emptyTitle) emptyTitle.textContent = `No Complaints Found for ${labelRange}`;
+                if (emptySub) emptySub.textContent = `There are no Ice Make V2 complaints matching the selected date filter.`;
                 if (emptyClearBtn) emptyClearBtn.style.display = 'inline-flex';
             } else {
                 if (emptyTitle) emptyTitle.textContent = 'No Customer Complaints Found';
@@ -2189,8 +2395,8 @@
     function exportToExcel() {
         const exportList = getFilteredTickets();
         if (!exportList || exportList.length === 0) {
-            alert(selectedCalendarDate
-                ? `No V2 complaint data available for ${formatDisplayDate(selectedCalendarDate)} to export.`
+            alert(selectedFromDate
+                ? `No V2 complaint data available for ${getActiveDateSummaryLabel()} to export.`
                 : "No V2 complaint data available to export.");
             return;
         }
@@ -2249,7 +2455,7 @@
         const wsWa = XLSX.utils.json_to_sheet(whatsappRows.length > 0 ? whatsappRows : [{ "Status": "No WhatsApp Bot Records Found" }]);
         XLSX.utils.book_append_sheet(wb, wsWa, "WhatsApp Bot Data");
 
-        const suffix = selectedCalendarDate || getISTDateString(0);
+        const suffix = getActiveDateExportSuffix();
         XLSX.writeFile(wb, `ICEMAKE_V2_Complaints_Report_${suffix}.xlsx`);
     }
 

@@ -7311,7 +7311,7 @@
                     const store = s.recommended_store || s.store || s.preferred_store || 'N/A';
 
                     return `
-                        <tr>
+                        <tr style="cursor: pointer;" onclick='if (!event.target.closest("button, a, audio, input, select")) openModal(${JSON.stringify(lead).replace(/'/g, "&apos;")})'>
                             <td>
                                 <div class="candidate-cell">
                                     <div class="avatar" style="${avatarStyle}">${initials}</div>
@@ -7360,7 +7360,7 @@
                     `;
                 }
                 return `
-                    <tr>
+                    <tr style="cursor: pointer;" onclick='if (!event.target.closest("button, a, audio, input, select")) openModal(${JSON.stringify(lead).replace(/'/g, "&apos;")})'>
                         <td>
                             <div class="candidate-cell">
                                 <div class="avatar" style="${avatarStyle}">${initials}</div>
