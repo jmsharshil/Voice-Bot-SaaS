@@ -2113,8 +2113,9 @@
                 `<span class="serial-badge"><i class="fa-solid fa-barcode"></i> ${t.machine_sr_no}</span>` :
                 `<span style="color: #94a3b8; font-size: 0.78rem;">Not Provided</span>`;
 
-            const callerPhoneHtml = (t.caller_phone && t.caller_phone !== t.registered_mobile) ?
-                `<div style="color: #94a3b8; font-size: 0.74rem;">SIM: ${t.caller_phone}</div>` : '';
+            const regMobileText = t.registered_mobile || 'Not Provided';
+            const simPhoneText = t.caller_phone || 'Not Provided';
+            const callerPhoneHtml = `<div style="color: #64748b; font-size: 0.76rem; margin-top: 2px;"><i class="fa-solid fa-sim-card" style="font-size: 0.7rem; color: #0ea5e9;"></i> SIM: ${simPhoneText}</div>`;
 
             return `
                 <tr>
@@ -2128,7 +2129,7 @@
                     <td>
                         <strong style="color: var(--text-main); font-size: 0.92rem;">${t.customer_name}</strong>
                         <div style="color: var(--text-muted); font-size: 0.8rem; margin-top: 2px;">
-                            <i class="fa-solid fa-phone" style="font-size: 0.72rem; color: #0284c7;"></i> ${t.registered_mobile}
+                            <i class="fa-solid fa-phone" style="font-size: 0.72rem; color: #0284c7;"></i> Reg: ${regMobileText}
                         </div>
                         ${callerPhoneHtml}
                     </td>
@@ -2410,8 +2411,8 @@
             "Ticket Number": t.ticket_number || '',
             "Language": LANG_NAMES[t.language] || t.language || 'English',
             "Customer Name": t.customer_name || 'Customer',
-            "Registered Mobile": t.registered_mobile || '',
-            "Real SIM Caller Number": t.caller_phone || '',
+            "Registered Mobile": t.registered_mobile || 'Not Provided',
+            "Real SIM Caller Number": t.caller_phone || 'Not Provided',
             "State": t.state || '',
             "City": t.city || '',
             "Pincode": t.pin_code || '',
@@ -2433,7 +2434,8 @@
             "Channel": "WhatsApp Bot",
             "Ticket Number": t.ticket_number || '',
             "Customer Name": t.customer_name || 'WhatsApp Customer',
-            "WhatsApp Mobile": t.registered_mobile || t.caller_phone || '',
+            "Registered Mobile": t.registered_mobile || 'Not Provided',
+            "Real SIM / WhatsApp Number": t.caller_phone || t.registered_mobile || 'Not Provided',
             "City / State": t.city_state || 'Not Provided',
             "Pincode": t.pin_code || '',
             "Address": t.address || '',
