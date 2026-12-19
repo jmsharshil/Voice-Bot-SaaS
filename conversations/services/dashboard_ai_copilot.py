@@ -846,6 +846,16 @@ def process_copilot_query(user_query, user=None, history=None, current_agent_slu
             temperature=0.1,
             max_tokens=650
         )
+        if getattr(response, "usage", None):
+            from conversations.services.token_tracker import record_ai_token_usage
+            record_ai_token_usage(
+                feature="Dashboard AI Copilot",
+                prompt_tokens=response.usage.prompt_tokens,
+                completion_tokens=response.usage.completion_tokens,
+                total_tokens=response.usage.total_tokens,
+                model_name=settings.AZURE_OPENAI_DEPLOYMENT,
+                agent_name=str(agent_slug or ""),
+            )
 
         msg = response.choices[0].message
 
@@ -927,6 +937,16 @@ def process_copilot_query(user_query, user=None, history=None, current_agent_slu
                 temperature=0.1,
                 max_tokens=800
             )
+            if getattr(second_response, "usage", None):
+                from conversations.services.token_tracker import record_ai_token_usage
+                record_ai_token_usage(
+                    feature="Dashboard AI Copilot",
+                    prompt_tokens=second_response.usage.prompt_tokens,
+                    completion_tokens=second_response.usage.completion_tokens,
+                    total_tokens=second_response.usage.total_tokens,
+                    model_name=settings.AZURE_OPENAI_DEPLOYMENT,
+                    agent_name=str(agent_slug or ""),
+                )
             final_reply = second_response.choices[0].message.content
             return {
                 "reply": final_reply,

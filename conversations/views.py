@@ -3323,7 +3323,7 @@ def icemake_dashboard_data(request):
                         "ticket_number": ticket_no if ticket_no else f"WA-{conv.get('id')}",
                         "customer_name": cust_name,
                         "registered_mobile": registered_mobile,
-                        "caller_phone": cust.get("whatsapp_number") or registered_mobile,
+                        "caller_phone": cust.get("whatsapp_number") or conv.get("customer_phone") or registered_mobile,
                         "city_state": city_state,
                         "company_name": t_data.get("pincode") or "WhatsApp Channel",
                         "machine_model_no": t_data.get("complaint_type") or "WhatsApp Bot",
@@ -3629,7 +3629,7 @@ def icemake_v2_dashboard_data(request):
                         "customer_name": cust_name,
                         "language": t_data.get("language") or "en",
                         "registered_mobile": registered_mobile or "Not Provided",
-                        "caller_phone": cust.get("whatsapp_number") or registered_mobile or "Not Provided",
+                        "caller_phone": cust.get("whatsapp_number") or conv.get("customer_phone") or registered_mobile or "Not Provided",
                         "city": city or "Not Provided",
                         "state": state or city_state or "Not Provided",
                         "city_state": city_state,
@@ -8006,6 +8006,36 @@ def sarvam_agent_minute_history_api(request, agent_slug=None, agent_id=None):
         "total": len(history),
         "history": history,
     }, status=200)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def sarvam_ai_token_usage_api(request):
+    """
+    Admin endpoint returning daily AI token usage breakdown and full history.
+    GET /api/sarvam/ai-token-usage/?days=30
+    """
+    is_admin = False
+    if request.user.is_superuser:
+        is_admin = True
+    elif hasattr(request.user, 'profile') and request.user.profile and request.user.profile.role:
+        if request.user.profile.role.permissions.get('is_admin', False):
+            is_admin = True
+    if hasattr(request.user, 'profile') and request.user.profile and request.user.profile.custom_permissions:
+        if request.user.profile.custom_permissions.get('is_admin', False):
+            is_admin = True
+
+    if not is_admin:
+        return Response({"error": "Unauthorized. Only administrators can view AI token usage."}, status=403)
+
+    try:
+        days = max(1, min(int(request.GET.get("days", 30)), 365))
+    except (ValueError, TypeError):
+        days = 30
+
+    from conversations.services.token_tracker import get_daily_ai_token_usage
+    data = get_daily_ai_token_usage(days=days)
+    return Response({"status": "success", **data}, status=200)
 
 
 @api_view(["PATCH", "POST"])

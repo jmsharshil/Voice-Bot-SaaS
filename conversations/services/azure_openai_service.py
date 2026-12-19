@@ -95,7 +95,7 @@ client = AzureOpenAI(
 )
 
 
-def generate_response(system_prompt, user_message):
+def generate_response(system_prompt, user_message, feature="Voice / Chat AI", agent_name=""):
     llm_start = time.time()  # ✅ start timer
 
     response = client.chat.completions.create(
@@ -110,9 +110,19 @@ def generate_response(system_prompt, user_message):
     )
 
     usage = response.usage
-    print(f"⏱ LLM Time: {round(time.time() - llm_start, 3)}s | "
-          f"Prompt tokens: {usage.prompt_tokens} | "
-          f"Reply tokens: {usage.completion_tokens}")
+    if usage:
+        print(f"⏱ LLM Time: {round(time.time() - llm_start, 3)}s | "
+              f"Prompt tokens: {usage.prompt_tokens} | "
+              f"Reply tokens: {usage.completion_tokens}")
+        from conversations.services.token_tracker import record_ai_token_usage
+        record_ai_token_usage(
+            feature=feature,
+            prompt_tokens=usage.prompt_tokens,
+            completion_tokens=usage.completion_tokens,
+            total_tokens=usage.total_tokens,
+            model_name=settings.AZURE_OPENAI_DEPLOYMENT,
+            agent_name=agent_name,
+        )
 
     return response.choices[0].message.content
 

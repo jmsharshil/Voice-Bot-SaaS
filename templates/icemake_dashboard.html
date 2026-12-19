@@ -1189,8 +1189,8 @@
             "Channel": "Voice Bot",
             "Ticket Number": t.ticket_number || '',
             "Customer Name": t.customer_name || 'Not Provided',
-            "Registered Mobile": t.registered_mobile || '',
-            "Real SIM Caller Number": t.caller_phone || '',
+            "Registered Mobile": t.registered_mobile || 'Not Provided',
+            "Real SIM Caller Number": t.caller_phone || 'Not Provided',
             "Location / State": t.city_state || 'Not Provided',
             "Assigned Engineer": t.assigned_engineer || 'Not Assigned',
             "Machine Model": t.machine_model_no || 'Not Provided',
@@ -1208,7 +1208,8 @@
             "Channel": "WhatsApp Bot",
             "Ticket Number": t.ticket_number || '',
             "Customer Name": t.customer_name || 'WhatsApp Customer',
-            "WhatsApp Mobile": t.registered_mobile || t.caller_phone || '',
+            "Registered Mobile": t.registered_mobile || 'Not Provided',
+            "Real SIM / WhatsApp Number": t.caller_phone || t.registered_mobile || 'Not Provided',
             "City / State": t.city_state || 'Not Provided',
             "Assigned Engineer": t.assigned_engineer || 'Not Assigned',
             "Machine Model / Category": t.machine_model_no || 'WhatsApp Bot',
@@ -1255,7 +1256,8 @@
             { wch: 14 }, // Channel
             { wch: 18 }, // Ticket Number
             { wch: 22 }, // Customer Name
-            { wch: 20 }, // WhatsApp Mobile
+            { wch: 20 }, // Registered Mobile
+            { wch: 24 }, // Real SIM / WhatsApp Number
             { wch: 20 }, // City / State
             { wch: 20 }, // Assigned Engineer
             { wch: 25 }, // Machine Model
@@ -1584,7 +1586,10 @@
                     <td>
                         <strong style="color: var(--text-main); font-size: 0.95rem;">${t.customer_name}</strong>
                         <div style="color: var(--text-muted); font-size: 0.8rem; margin-top: 2px;">
-                            <i class="fa-solid fa-phone"></i> ${t.registered_mobile || t.caller_phone}
+                            <i class="fa-solid fa-phone" style="color: #4f46e5;"></i> Reg: ${t.registered_mobile || 'Not Provided'}
+                        </div>
+                        <div style="color: #64748b; font-size: 0.76rem; margin-top: 2px;">
+                            <i class="fa-solid fa-sim-card" style="color: #0891b2;"></i> SIM: ${t.caller_phone || 'Not Provided'}
                         </div>
                     </td>
                     <td>
