@@ -15,7 +15,7 @@ from .views import (
     sarvam_upload_campaign_api, sarvam_sample_template_api,
     sarvam_user_agents_api, sarvam_campaigns_list_api, sarvam_campaign_detail_api,
     sarvam_campaign_export_full_api, sarvam_campaign_export_missed_api, sarvam_campaign_cancel_api,
-    sarvam_agent_minutes_status_api, sarvam_adjust_agent_minutes_api, sarvam_agent_minute_history_api, sarvam_toggle_agent_active_api,
+    sarvam_agent_minutes_status_api, sarvam_adjust_agent_minutes_api, sarvam_agent_minute_history_api, sarvam_ai_token_usage_api, sarvam_toggle_agent_active_api,
     sarvam_admin_all_campaigns_api, sarvam_admin_campaign_action_api,
     system_maintenance_enable_api, system_maintenance_disable_api, system_maintenance_status_api,
     sarvam_agent_demo_page, sarvam_agent_demo_trigger_call_api, sarvam_agent_demo_call_status_api,
@@ -162,6 +162,7 @@ urlpatterns = [
     path("sarvam/<slug:agent_slug>/adjust-minutes/", sarvam_adjust_agent_minutes_api, name="sarvam-agent-adjust-minutes"),
     path("sarvam/<slug:agent_slug>/minutes-history/", sarvam_agent_minute_history_api, name="sarvam-agent-minutes-history"),
     path("sarvam/agents/<int:agent_id>/minutes-history/", sarvam_agent_minute_history_api, name="sarvam-agent-id-minutes-history"),
+    path("sarvam/ai-token-usage/", sarvam_ai_token_usage_api, name="sarvam-ai-token-usage"),
 
     # Sarvam Agent Toggle Active Status
     path("sarvam/agents/<int:agent_id>/toggle/", sarvam_toggle_agent_active_api, name="sarvam-agent-toggle-id"),

@@ -321,7 +321,9 @@ def analyze_call_transcript(transcript, candidate_name="Customer", duration_seco
 
         raw_llm_out = generate_response(
             system_prompt="You are a precise JSON-only Voice AI sales conversation analyzer.",
-            user_message=prompt
+            user_message=prompt,
+            feature="Call Summarizer",
+            agent_name=agent_name or "",
         )
 
         if raw_llm_out:

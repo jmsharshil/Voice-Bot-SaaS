@@ -370,6 +370,28 @@ class SarvamAgentMinuteAdjustment(models.Model):
         ordering = ["-created_at"]
 
 
+class AITokenUsageLog(models.Model):
+    """
+    Tracks daily AI LLM token consumption (prompt, completion, total) across features & agents.
+    """
+    usage_date = models.DateField(db_index=True)
+    feature = models.CharField(max_length=80, default="General AI", db_index=True)
+    model_name = models.CharField(max_length=80, default="gpt-4.1-mini")
+    agent_name = models.CharField(max_length=120, blank=True, default="")
+    prompt_tokens = models.PositiveIntegerField(default=0)
+    completion_tokens = models.PositiveIntegerField(default=0)
+    total_tokens = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self):
+        return f"{self.usage_date} | {self.feature} | {self.total_tokens} tokens"
+
+    class Meta:
+        verbose_name = "AI Token Usage Log"
+        verbose_name_plural = "AI Token Usage Logs"
+        ordering = ["-created_at"]
+
+
 class SarvamCallRecord(models.Model):
     """
     Stores all Sarvam AI Agent outbound calls and incoming CDR webhooks.

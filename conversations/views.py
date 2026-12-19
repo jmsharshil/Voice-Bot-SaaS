@@ -8008,6 +8008,36 @@ def sarvam_agent_minute_history_api(request, agent_slug=None, agent_id=None):
     }, status=200)
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def sarvam_ai_token_usage_api(request):
+    """
+    Admin endpoint returning daily AI token usage breakdown and full history.
+    GET /api/sarvam/ai-token-usage/?days=30
+    """
+    is_admin = False
+    if request.user.is_superuser:
+        is_admin = True
+    elif hasattr(request.user, 'profile') and request.user.profile and request.user.profile.role:
+        if request.user.profile.role.permissions.get('is_admin', False):
+            is_admin = True
+    if hasattr(request.user, 'profile') and request.user.profile and request.user.profile.custom_permissions:
+        if request.user.profile.custom_permissions.get('is_admin', False):
+            is_admin = True
+
+    if not is_admin:
+        return Response({"error": "Unauthorized. Only administrators can view AI token usage."}, status=403)
+
+    try:
+        days = max(1, min(int(request.GET.get("days", 30)), 365))
+    except (ValueError, TypeError):
+        days = 30
+
+    from conversations.services.token_tracker import get_daily_ai_token_usage
+    data = get_daily_ai_token_usage(days=days)
+    return Response({"status": "success", **data}, status=200)
+
+
 @api_view(["PATCH", "POST"])
 @permission_classes([IsAuthenticated])
 def sarvam_toggle_agent_active_api(request, agent_id=None, agent_slug=None):

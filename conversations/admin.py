@@ -3,8 +3,17 @@ from django.utils.html import format_html
 from .models import (
     ConversationLog, ConversationSession, Conversation, Message,
     LeadAnalysis, CallDetailRecord, SarvamCallRecord, SarvamAgent,
-    SarvamCampaign, SarvamCampaignLead, SarvamAgentMinuteAdjustment
+    SarvamCampaign, SarvamCampaignLead, SarvamAgentMinuteAdjustment, AITokenUsageLog
 )
+
+
+@admin.register(AITokenUsageLog)
+class AITokenUsageLogAdmin(admin.ModelAdmin):
+    list_display = ("usage_date", "feature", "agent_name", "model_name", "prompt_tokens", "completion_tokens", "total_tokens", "created_at")
+    list_filter = ("usage_date", "feature", "model_name")
+    search_fields = ("feature", "agent_name", "model_name")
+    readonly_fields = ("usage_date", "feature", "model_name", "agent_name", "prompt_tokens", "completion_tokens", "total_tokens", "created_at")
+    date_hierarchy = "usage_date"
 
 
 @admin.register(SarvamAgentMinuteAdjustment)
