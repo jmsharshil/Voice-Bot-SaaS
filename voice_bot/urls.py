@@ -72,6 +72,7 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("api/accounts/", include("accounts.urls")),
     path("api/agents/", include("agents.urls")),
+    path("api/", include("web_voice_bot.wellness_urls")),
     path("api/", include("conversations.urls")),
     path("api/knowledge/", include("knowledge.urls")),
     # path("webhook/whatsapp/", whatsapp_webhook),
@@ -81,6 +82,8 @@ urlpatterns = [
     path('api/whatsapp/', include('whatsapp_automation.urls')),
     path('api/sarvam-ivr/', include('sarvam_ivr_bridge.urls')),
     path('shreyas/', include('shreyas_portal.urls')),
+    path('api/web-voice/', include('web_voice_bot.urls')),
+    path('api/resume/', include('resume_builder.urls')),
 ]
 
 from django.conf import settings

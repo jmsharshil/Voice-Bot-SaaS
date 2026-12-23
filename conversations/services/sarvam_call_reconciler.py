@@ -224,6 +224,12 @@ def reconcile_pending_sarvam_calls(lookback_minutes=60, min_age_seconds=45):
                                 process_and_save_call_record_summary(rec.id, async_mode=True)
                             except Exception:
                                 pass
+                        if has_tx:
+                            try:
+                                from resume_builder.services.pipeline import process_resume_for_call
+                                process_resume_for_call(rec, async_mode=True)
+                            except Exception:
+                                pass
                         updated_count += 1
                     elif age_sec >= 180 and remote_status in CARRIER_MISSED_STATUSES:
                         rec.status = remote_status

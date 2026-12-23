@@ -55,6 +55,7 @@ import threading
 threading.Thread(target=prewarm_matchers_in_background, daemon=True).start()
 
 import conversations.routing  # import AFTER Django setup
+import web_voice_bot.routing  # isolated Azure Voice Live web bot routes
 
 from channels.generic.websocket import WebsocketConsumer
 
@@ -80,6 +81,7 @@ application = ProtocolTypeRouter({
         AuthMiddlewareStack(
             URLRouter(
                 conversations.routing.websocket_urlpatterns
+                + web_voice_bot.routing.websocket_urlpatterns
             )
         )
     ),
