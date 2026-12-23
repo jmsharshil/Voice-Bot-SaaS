@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Azure Voice Live — Backend Test Client</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #0f172a; color: #e2e8f0; }
+    .card { max-width: 760px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 24px; }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    p.sub { margin: 0 0 18px; color: #94a3b8; font-size: 0.9rem; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+    button { border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; font-size: 0.92rem; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #startBtn { background: #22c55e; color: #052e16; }
+    #stopBtn { background: #ef4444; color: #fff; }
+    #muteBtn { background: #eab308; color: #1f2937; }
+    .badge { padding: 5px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: #334155; color: #cbd5e1; }
+    .badge.ok { background: #14532d; color: #86efac; }
+    .badge.err { background: #7f1d1d; color: #fecaca; }
+    #transcript { background: #0b1220; border: 1px solid #334155; border-radius: 10px; padding: 14px; height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .msg { padding: 10px 12px; border-radius: 8px; max-width: 85%; line-height: 1.4; font-size: 0.92rem; }
+    .msg.user { align-self: flex-end; background: #1d4ed8; color: #eff6ff; }
+    .msg.assistant { align-self: flex-start; background: #334155; color: #f8fafc; }
+    .msg.sys { align-self: center; background: transparent; color: #94a3b8; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Azure Voice Live — Backend Test Client</h1>
+    <p class="sub">Tests <code>/api/web-voice/session/start/</code> and <code>/ws/web-voice/&lt;session_id&gt;/</code> with live 24kHz PCM16 audio.</p>
+
+    <div class="row">
+      <button id="startBtn">Start Voice Session</button>
+      <button id="muteBtn" disabled>Mute Mic</button>
+      <button id="stopBtn" disabled>Stop Session</button>
+      <span id="statusBadge" class="badge">Idle</span>
+    </div>
+
+    <div id="transcript"></div>
+  </div>
+
+  <script>
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const muteBtn = document.getElementById("muteBtn");
+    const statusBadge = document.getElementById("statusBadge");
+    const transcriptEl = document.getElementById("transcript");
+
+    let ws = null;
+    let sessionId = null;
+    let micStream = null;
+    let audioCtx = null;
+    let processor = null;
+    let isMuted = false;
+    let nextPlayTime = 0;
+    let activeSources = [];
+
+    function setStatus(text, kind = "") {
+      statusBadge.textContent = text;
+      statusBadge.className = "badge" + (kind ? " " + kind : "");
+    }
+
+    function addMsg(role, text) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = (role === "user" ? "You: " : role === "assistant" ? "Agent: " : "") + text;
+      transcriptEl.appendChild(div);
+      transcriptEl.scrollTop = transcriptEl.scrollHeight;
+    }
+
+    function downsampleTo24k(float32Buffer, inputRate) {
+      const targetRate = 24000;
+      if (inputRate === targetRate) {
+        const out = new Int16Array(float32Buffer.length);
+        for (let i = 0; i < float32Buffer.length; i++) {
+          const s = Math.max(-1, Math.min(1, float32Buffer[i]));
+          out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+        return out;
+      }
+      const ratio = inputRate / targetRate;
+      const newLen = Math.round(float32Buffer.length / ratio);
+      const out = new Int16Array(newLen);
+      let offsetResult = 0;
+      let offsetBuffer = 0;
+      while (offsetResult < out.length) {
+        const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+        let accum = 0, count = 0;
+        for (let i = offsetBuffer; i < nextOffsetBuffer && i < float32Buffer.length; i++) {
+          accum += float32Buffer[i];
+          count++;
+        }
+        const avg = count > 0 ? accum / count : 0;
+        const s = Math.max(-1, Math.min(1, avg));
+        out[offsetResult] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        offsetResult++;
+        offsetBuffer = nextOffsetBuffer;
+      }
+      return out;
+    }
+
+    function int16ToBase64(int16Arr) {
+      const bytes = new Uint8Array(int16Arr.buffer);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function clearPlayback() {
+      activeSources.forEach(src => { try { src.stop(); } catch (_) {} });
+      activeSources = [];
+      if (audioCtx) nextPlayTime = audioCtx.currentTime;
+    }
+
+    function playPcm16Base64(b64) {
+      if (!audioCtx) return;
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const pcm = new Int16Array(bytes.buffer);
+      const floatBuf = new Float32Array(pcm.length);
+      for (let i = 0; i < pcm.length; i++) floatBuf[i] = pcm[i] / 32768;
+
+      const buffer = audioCtx.createBuffer(1, floatBuf.length, 24000);
+      buffer.getChannelData(0).set(floatBuf);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(audioCtx.destination);
+
+      const startAt = Math.max(audioCtx.currentTime, nextPlayTime);
+      src.start(startAt);
+      nextPlayTime = startAt + buffer.duration;
+      activeSources.push(src);
+      src.onended = () => {
+        activeSources = activeSources.filter(s => s !== src);
+      };
+    }
+
+    async function startSession() {
+      startBtn.disabled = true;
+      setStatus("Starting session...");
+      transcriptEl.innerHTML = "";
+
+      try {
+        const resp = await fetch("/api/web-voice/session/start/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.message || "Failed to start session");
+
+        sessionId = data.session_id;
+        addMsg("sys", "Session started: " + sessionId);
+
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        nextPlayTime = audioCtx.currentTime;
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        ws = new WebSocket(data.websocket_url);
+        ws.onopen = () => setStatus("Connecting to Azure...", "");
+        ws.onclose = () => {
+          setStatus("Disconnected");
+          cleanup();
+        };
+        ws.onerror = () => setStatus("WebSocket Error", "err");
+        ws.onmessage = (evt) => {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "session.ready") {
+            setStatus("Live (Azure Ready)", "ok");
+            addMsg("sys", "Azure Voice Live connected. Speak now!");
+            startMicStreaming();
+          } else if (msg.type === "audio.delta") {
+            playPcm16Base64(msg.audio);
+          } else if (msg.type === "playback.clear") {
+            clearPlayback();
+          } else if (msg.type === "speech.started") {
+            setStatus("Listening...", "ok");
+          } else if (msg.type === "response.started") {
+            setStatus("Agent Speaking...", "ok");
+          } else if (msg.type === "response.completed") {
+            setStatus("Live (Azure Ready)", "ok");
+          } else if (msg.type === "transcript") {
+            addMsg(msg.role, msg.text);
+          } else if (msg.type === "error") {
+            setStatus("Error: " + (msg.code || ""), "err");
+            addMsg("sys", "ERROR: " + msg.message);
+          }
+        };
+
+        stopBtn.disabled = false;
+        muteBtn.disabled = false;
+      } catch (err) {
+        setStatus("Failed", "err");
+        addMsg("sys", err.message);
+        startBtn.disabled = false;
+      }
+    }
+
+    function startMicStreaming() {
+      const source = audioCtx.createMediaStreamSource(micStream);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      source.connect(processor);
+      processor.connect(audioCtx.destination);
+      processor.onaudioprocess = (e) => {
+        if (isMuted || !ws || ws.readyState !== WebSocket.OPEN) return;
+        const input = e.inputBuffer.getChannelData(0);
+        const pcm16 = downsampleTo24k(input, audioCtx.sampleRate);
+        ws.send(JSON.stringify({ type: "audio.append", audio: int16ToBase64(pcm16) }));
+      };
+    }
+
+    function cleanup() {
+      clearPlayback();
+      if (processor) { processor.disconnect(); processor = null; }
+      if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      muteBtn.disabled = true;
+      isMuted = false;
+      muteBtn.textContent = "Mute Mic";
+    }
+
+    async function stopSession() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "session.end" }));
+        ws.close();
+      }
+      if (sessionId) {
+        await fetch("/api/web-voice/session/end/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId }),
+        }).catch(() => {});
+      }
+      cleanup();
+      setStatus("Ended");
+    }
+
+    startBtn.onclick = startSession;
+    stopBtn.onclick = stopSession;
+    muteBtn.onclick = () => {
+      isMuted = !isMuted;
+      muteBtn.textContent = isMuted ? "Unmute Mic" : "Mute Mic";
+    };
+  </script>
+</body>
+</html>

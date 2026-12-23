@@ -2503,6 +2503,14 @@ def sarvam_cdr_webhook(request):
             except Exception as _wa_err:
                 print(f"⚠️ [WHATSAPP HOOK FROM CDR NOTICE]: {_wa_err}")
 
+        # ── SAFE TRIGGER: PER-AGENT RESUME PDF BUILDER ──
+        if rec:
+            try:
+                from resume_builder.services.pipeline import process_resume_for_call
+                process_resume_for_call(rec, async_mode=True, cdr_payload=raw_data)
+            except Exception as _res_err:
+                print(f"⚠️ [RESUME BUILDER HOOK NOTICE]: {_res_err}")
+
         # ── SAFE AUTO-ROUTING TO SHREYAS FOUNDATION PORTAL ──
         if rec and rec.sarvam_agent and ("shreyas" in (rec.sarvam_agent.slug or "").lower() or "shreyas" in (rec.sarvam_agent.name or "").lower() or "shreyas" in (rec.sarvam_agent.app_id or "").lower()):
             try:
@@ -4488,6 +4496,16 @@ def sarvam_leads_data(request, agent_slug=None):
         end_idx = start_idx + page_size
         local_records = base_qs.order_by("-created_at")[start_idx:end_idx]
 
+    resume_map = {}
+    try:
+        from resume_builder.models import GeneratedResume
+        local_rec_ids = [rec_item.id for rec_item in local_records]
+        if local_rec_ids:
+            for gr in GeneratedResume.objects.filter(call_record_id__in=local_rec_ids).only("call_record_id", "status", "pdf_file", "whatsapp_status"):
+                resume_map[gr.call_record_id] = gr
+    except Exception:
+        resume_map = {}
+
     for r in local_records:
         # 🟥 FIX: Skip and merge orphaned dummy webhook records with unknown phone number into valid sibling records
         if not r.phone_number or r.phone_number in ["unknown", "N/A", "", "none"]:
@@ -4524,6 +4542,22 @@ def sarvam_leads_data(request, agent_slug=None):
                     update_flds.append("status")
                 if update_flds:
                     valid_sibling.save(update_fields=list(set(update_flds)))
+                try:
+                    from resume_builder.models import GeneratedResume
+                    orphan_resume = GeneratedResume.objects.filter(call_record=r).first()
+                    if orphan_resume:
+                        if not GeneratedResume.objects.filter(call_record=valid_sibling).exists():
+                            orphan_resume.call_record = valid_sibling
+                            if not orphan_resume.candidate_phone and valid_sibling.phone_number:
+                                orphan_resume.candidate_phone = valid_sibling.phone_number
+                            orphan_resume.save(update_fields=["call_record", "candidate_phone"])
+                            resume_map[valid_sibling.id] = orphan_resume
+                            if orphan_resume.status == "READY" and orphan_resume.whatsapp_status != "SENT":
+                                import threading
+                                from resume_builder.services.whatsapp_sender import send_resume_whatsapp
+                                threading.Thread(target=send_resume_whatsapp, args=(orphan_resume,), daemon=True).start()
+                except Exception:
+                    pass
                 print(f"🧹 [AUTO-CLEANUP]: Merged and deleted orphaned dummy record #{r.id} into valid call #{valid_sibling.id} ({valid_sibling.phone_number})")
                 r.delete()
                 continue
@@ -4625,6 +4659,14 @@ def sarvam_leads_data(request, agent_slug=None):
             except Exception:
                 pass
 
+        # Auto-generate Resume PDF if this agent has Resume Builder enabled and none exists yet
+        if r.transcript and r.id not in resume_map:
+            try:
+                from resume_builder.services.pipeline import process_resume_for_call
+                process_resume_for_call(r, async_mode=True)
+            except Exception:
+                pass
+
         rec_id = r.interaction_id or r.attempt_id or f"local_{r.id}"
         seen_ids.add(rec_id)
         if r.phone_number:
@@ -4676,6 +4718,10 @@ def sarvam_leads_data(request, agent_slug=None):
             attempted_at_display = "N/A"
 
         local_cb = timezone.localtime(r.callback_datetime) if r.callback_datetime else None
+        gr_obj = resume_map.get(r.id)
+        has_resume = bool(gr_obj and gr_obj.status == "READY" and gr_obj.pdf_file)
+        resume_download_url = f"/api/resume/download/{r.id}/" if has_resume else None
+
         processed_leads.append({
             "id": r.id,
             "interaction_id": rec_id,
@@ -4691,6 +4737,10 @@ def sarvam_leads_data(request, agent_slug=None):
             "attempted_at": attempted_at_iso,
             "attempted_at_display": attempted_at_display,
             "audio_url": rec_audio_url,
+            "has_resume": has_resume,
+            "resume_status": gr_obj.status if gr_obj else None,
+            "resume_whatsapp_status": gr_obj.whatsapp_status if gr_obj else None,
+            "resume_download_url": resume_download_url,
             "final_status": r.status,
             "pipeline_stage": r.effective_pipeline_stage,
             "effective_pipeline_stage": r.effective_pipeline_stage,

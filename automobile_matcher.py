@@ -1,5 +1,6 @@
 import json
 import logging
+import threading
 import numpy as np
 from typing import Optional, Dict, List, Tuple
 try:
@@ -17,14 +18,21 @@ logging.getLogger("urllib3").setLevel(logging.WARNING)
 
 class AutomobileMatcher:
     _shared_model = None
+    _model_lock = threading.Lock()
 
     def __init__(self, intents_file: str, model=None):
         self.intents_file = intents_file
         if model is not None:
             self.model = model
         else:
-            if AutomobileMatcher._shared_model is None and SentenceTransformer is not None:
-                AutomobileMatcher._shared_model = SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')
+            with AutomobileMatcher._model_lock:
+                if AutomobileMatcher._shared_model is None:
+                    try:
+                        from knowledge.services.indexer import _get_model
+                        AutomobileMatcher._shared_model = _get_model()
+                    except Exception:
+                        if SentenceTransformer is not None:
+                            AutomobileMatcher._shared_model = SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2')
             self.model = AutomobileMatcher._shared_model
         self.global_intents = []
         self.phase_intents = {} # {phase_name: [intents]}

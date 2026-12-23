@@ -71,6 +71,55 @@ class MetaWhatsAppClient:
         self._app_secret = str(app_secret).strip() if app_secret else ""
         self.base_url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/messages"
 
+    def upload_media(
+        self,
+        file_bytes: bytes,
+        filename: str = "Document.pdf",
+        mime_type: str = "application/pdf",
+        timeout: int = 15,
+    ) -> dict:
+        """
+        Uploads a media file (e.g. dynamically generated PDF) to Meta's Cloud API
+        and returns the resulting `media_id` for use in template DOCUMENT headers.
+        """
+        media_url = f"https://graph.facebook.com/{self.api_version}/{self.phone_number_id}/media"
+        headers = {"Authorization": f"Bearer {self.access_token}"}
+        request_params = None
+        if self._app_secret:
+            request_params = {
+                "appsecret_proof": generate_appsecret_proof(self.access_token, self._app_secret)
+            }
+
+        try:
+            resp = requests.post(
+                media_url,
+                params=request_params,
+                headers=headers,
+                data={"messaging_product": "whatsapp"},
+                files={"file": (filename, file_bytes, mime_type)},
+                timeout=timeout,
+            )
+            resp_data = resp.json() if resp.content else {}
+            if resp.status_code in (200, 201) and resp_data.get("id"):
+                return {
+                    "success": True,
+                    "media_id": resp_data["id"],
+                    "status_code": resp.status_code,
+                    "response": resp_data,
+                }
+            err_msg = (resp_data.get("error") or {}).get("message") or resp.text
+            return {
+                "success": False,
+                "status_code": resp.status_code,
+                "error": err_msg,
+                "response": resp_data,
+            }
+        except Exception as e:
+            safe_err = re.sub(r"appsecret_proof=[^&\s'\"]+", "appsecret_proof=[REDACTED]", str(e))
+            if self.access_token and self.access_token in safe_err:
+                safe_err = safe_err.replace(self.access_token, "[REDACTED_TOKEN]")
+            return {"success": False, "status_code": 500, "error": safe_err}
+
     def send_template_message(
         self,
         to_phone: str,
@@ -79,6 +128,7 @@ class MetaWhatsAppClient:
         body_parameters: list = None,
         header_type: str = "NONE",
         header_media_url: str = None,
+        header_media_id: str = None,
         header_filename: str = "Brochure.pdf",
         timeout: int = 8,
     ) -> dict:
@@ -115,15 +165,18 @@ class MetaWhatsAppClient:
         ht = str(header_type or "NONE").upper()
         if ht != "NONE":
             media_link = str(header_media_url or "").strip()
-            if ht == "DOCUMENT" and media_link:
+            media_id_val = str(header_media_id or "").strip()
+            if ht == "DOCUMENT" and (media_id_val or media_link):
+                doc_obj = {"filename": header_filename or "Brochure.pdf"}
+                if media_id_val:
+                    doc_obj["id"] = media_id_val
+                else:
+                    doc_obj["link"] = media_link
                 components.append({
                     "type": "header",
                     "parameters": [{
                         "type": "document",
-                        "document": {
-                            "link": media_link,
-                            "filename": header_filename or "Brochure.pdf"
-                        }
+                        "document": doc_obj,
                     }]
                 })
             elif ht == "IMAGE":

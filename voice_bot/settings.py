@@ -81,6 +81,7 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
+    "http://localhost:5174",
     "https://multivoicebot-d3eyanb4h2g4crhh.centralindia-01.azurewebsites.net",
     "https://voicebotsaas-dterfndqfbfqfkhd.centralindia-01.azurewebsites.net",
     "https://renav-ch.on-forge.com",
@@ -121,6 +122,8 @@ INSTALLED_APPS = [
     "whatsapp_automation",
     "sarvam_ivr_bridge",
     "shreyas_portal",
+    "web_voice_bot",
+    "resume_builder",
 ]
 
 REST_FRAMEWORK = {
