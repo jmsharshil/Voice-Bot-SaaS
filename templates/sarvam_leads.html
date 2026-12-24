@@ -5975,7 +5975,7 @@
                             <button type="button" class="k-btn-action k-btn-cb" title="Schedule Callback / Set Reminder" onclick='openScheduleCallbackModal(${JSON.stringify(lead).replace(/'/g, "&apos;")})'>
                                 <i class="fa-solid fa-calendar-plus"></i> Follow-Up
                             </button>
-                            ${lead.resume_download_url ? `<a href="${escapeHtml(lead.resume_download_url)}" target="_blank" class="k-btn-action" title="Download Resume PDF" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0; text-decoration:none;"><i class="fa-solid fa-file-pdf"></i> Resume</a>` : ''}
+                            ${lead.resume_download_url ? `<button type="button" class="k-btn-action" title="Preview &amp; Download Resume PDF" onclick="openResumePreviewAndDownload('${escapeHtml(lead.resume_download_url)}', '${escapeHtml(custName)}', event)" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0;"><i class="fa-solid fa-file-pdf"></i> Resume</button>` : ''}
                         </div>
                         <button type="button" class="k-btn-action" title="View Transcript &amp; Summary" onclick='openModal(${JSON.stringify(lead).replace(/'/g, "&apos;")})'>
                             <i class="fa-solid fa-eye"></i>
@@ -7400,7 +7400,7 @@
                                 <button class="btn-action" title="Schedule Follow-Up Callback" onclick='openScheduleCallbackModal(${JSON.stringify(lead).replace(/'/g, "&apos;")})' style="background:#fffbeb; color:#d97706; border-color:#fde68a;">
                                     <i class="fa-solid fa-calendar-plus"></i>
                                 </button>
-                                ${lead.resume_download_url ? `<a href="${escapeHtml(lead.resume_download_url)}" target="_blank" class="btn-action" title="Download Generated Resume PDF" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0; text-decoration:none;"><i class="fa-solid fa-file-pdf"></i> Resume</a>` : ''}
+                                ${lead.resume_download_url ? `<button type="button" class="btn-action" title="Preview &amp; Download Resume PDF" onclick="openResumePreviewAndDownload('${escapeHtml(lead.resume_download_url)}', '${escapeHtml(custName)}', event)" style="background:#ecfdf5; color:#047857; border-color:#a7f3d0;"><i class="fa-solid fa-file-pdf"></i> Resume</button>` : ''}
                                 <button class="btn-action btn-detail" title="View Interaction Details" onclick='openModal(${JSON.stringify(lead).replace(/'/g, "&apos;")})'>
                                     <i class="fa-solid fa-eye"></i> Detail
                                 </button>
@@ -7835,9 +7835,9 @@
                             <a href="${escapeHtml(lead.resume_download_url)}" target="_blank" style="background:#059669;color:#ffffff;padding:7px 14px;border-radius:6px;font-weight:600;font-size:0.84rem;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
                                 <i class="fa-solid fa-download"></i> Download Resume PDF
                             </a>
-                            <a href="${escapeHtml(lead.resume_download_url)}?inline=1" target="_blank" style="background:#ffffff;color:#047857;border:1px solid #a7f3d0;padding:7px 14px;border-radius:6px;font-weight:600;font-size:0.84rem;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+                            <button type="button" onclick="openResumePreviewOnly('${escapeHtml(lead.resume_download_url)}', '${escapeHtml(custName)}')" style="background:#ffffff;color:#047857;border:1px solid #a7f3d0;padding:7px 14px;border-radius:6px;font-weight:600;font-size:0.84rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
                                 <i class="fa-solid fa-eye"></i> Preview PDF
-                            </a>
+                            </button>
                             ${lead.resume_whatsapp_status === 'SENT' ? `<span style="background:#dcfce7;color:#166534;border:1px solid #86efac;padding:7px 12px;border-radius:6px;font-weight:600;font-size:0.8rem;display:inline-flex;align-items:center;gap:5px;"><i class="fa-brands fa-whatsapp"></i> Sent on WhatsApp</span>` : ''}
                         </div>
                     </div>
@@ -9021,7 +9021,59 @@
         }
 
         setTimeout(runDynamicPoll, 5000);
+
+        function openResumePreviewOnly(downloadUrl, candidateName) {
+            const modal = document.getElementById('resumePreviewModal');
+            const frame = document.getElementById('resumePreviewFrame');
+            const title = document.getElementById('resumePreviewTitle');
+            const dlBtn = document.getElementById('resumePreviewDownloadBtn');
+            if (!modal || !frame) return;
+            const sep = downloadUrl.includes('?') ? '&' : '?';
+            frame.src = `${downloadUrl}${sep}inline=1`;
+            if (title) title.textContent = candidateName ? `Resume Preview — ${candidateName}` : 'Resume Preview';
+            if (dlBtn) dlBtn.href = downloadUrl;
+            modal.style.display = 'flex';
+        }
+
+        function openResumePreviewAndDownload(downloadUrl, candidateName, evt) {
+            if (evt) evt.stopPropagation();
+            // 1. Trigger automatic download
+            const link = document.createElement('a');
+            link.href = downloadUrl;
+            link.download = '';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            // 2. Open dashboard preview modal
+            openResumePreviewOnly(downloadUrl, candidateName);
+        }
+
+        function closeResumePreviewModal() {
+            const modal = document.getElementById('resumePreviewModal');
+            const frame = document.getElementById('resumePreviewFrame');
+            if (modal) modal.style.display = 'none';
+            if (frame) frame.src = 'about:blank';
+        }
     </script>
+
+    <!-- Resume PDF Preview Modal -->
+    <div id="resumePreviewModal" onclick="if (event.target === this) closeResumePreviewModal();" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.65); z-index:9999; align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:#ffffff; width:100%; max-width:900px; height:88vh; border-radius:12px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 25px 50px -12px rgba(0,0,0,0.35);">
+            <div style="display:flex; align-items:center; justify-content:space-between; padding:0.85rem 1.25rem; border-bottom:1px solid #e2e8f0; background:#f8fafc;">
+                <h3 id="resumePreviewTitle" style="margin:0; font-size:1rem; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                    <i class="fa-solid fa-file-pdf" style="color:#059669;"></i> Resume Preview
+                </h3>
+                <div style="display:flex; align-items:center; gap:0.6rem;">
+                    <a id="resumePreviewDownloadBtn" href="#" style="background:#059669; color:#ffffff; padding:6px 14px; border-radius:6px; font-size:0.84rem; font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                        <i class="fa-solid fa-download"></i> Download PDF
+                    </a>
+                    <button type="button" onclick="closeResumePreviewModal()" style="background:#e2e8f0; color:#334155; border:none; width:32px; height:32px; border-radius:6px; font-size:1rem; cursor:pointer;">&times;</button>
+                </div>
+            </div>
+            <iframe id="resumePreviewFrame" src="about:blank" style="flex:1; width:100%; border:none; background:#f1f5f9;"></iframe>
+        </div>
+    </div>
+
     {% include "support_chatbox_modal.html" %}
     {% include "dashboard_ai_copilot_modal.html" %}
 
