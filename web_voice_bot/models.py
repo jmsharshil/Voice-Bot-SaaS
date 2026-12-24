@@ -26,6 +26,13 @@ class WebVoiceSession(models.Model):
         blank=True,
         related_name="web_voice_sessions",
     )
+    member = models.ForeignKey(
+        "WellnessMember",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="voice_sessions",
+    )
     agent_name = models.CharField(max_length=150, default="GPT")
     agent_version = models.CharField(max_length=50, blank=True, default="")
     started_at = models.DateTimeField(auto_now_add=True)
@@ -88,6 +95,38 @@ class WebVoiceMessage(models.Model):
 
     def __str__(self):
         return f"[{self.role}] {self.text[:60]}"
+
+
+class WebVoiceSessionInsight(models.Model):
+    """AI-extracted participant details and conversation outcome for a WebVoiceSession."""
+
+    session = models.OneToOneField(
+        WebVoiceSession,
+        on_delete=models.CASCADE,
+        related_name="insight",
+    )
+    user_name = models.CharField(max_length=150, blank=True, default="")
+    address = models.TextField(blank=True, default="")
+    phone = models.CharField(max_length=50, blank=True, default="")
+    dob = models.CharField(max_length=50, blank=True, default="")
+    email = models.CharField(max_length=150, blank=True, default="")
+    emergency_contact_name = models.CharField(max_length=150, blank=True, default="")
+    emergency_relationship = models.CharField(max_length=80, blank=True, default="")
+    emergency_phone = models.CharField(max_length=50, blank=True, default="")
+    pcp_name = models.CharField(max_length=150, blank=True, default="")
+    pcp_contact_info = models.TextField(blank=True, default="")
+    outcome = models.CharField(max_length=100, blank=True, default="")
+    summary = models.TextField(blank=True, default="")
+    raw_extraction = models.JSONField(default=dict, blank=True)
+    extracted_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-extracted_at"]
+        verbose_name = "Web Voice Session Insight"
+        verbose_name_plural = "Web Voice Session Insights"
+
+    def __str__(self):
+        return f"Insight for {self.session.session_id} ({self.outcome or 'Pending'})"
 
 
 class WellnessMember(models.Model):

@@ -214,11 +214,11 @@ Optional query: `?search=kapoor` (filters by `name`, `phone`, or `id`)
 **Request Body (optional JSON)**
 ```json
 {
-  "agent_name": "GPT",
-  "agent_version": "4",
+  "member_id": "AIA-2026-1003",
   "language": "en"
 }
 ```
+*(Omit `agent_name` and `agent_version` so the backend automatically uses the latest configured agent.)*
 
 **Response (`201 Created`)**
 ```json
@@ -266,10 +266,31 @@ Optional query: `?search=kapoor` (filters by `name`, `phone`, or `id`)
 
 ---
 
-### 4.4 List Voice Sessions & Transcripts
-- `GET /api/web-voice/sessions/` *(optional `?status=active|completed|failed&limit=50`)*
-- `GET /api/web-voice/session/<session_id>/` *(session details + `transcript` array)*
+### 4.4 List Voice Sessions, Transcripts & AI Extracted Details
+- `GET /api/web-voice/sessions/` *(supports `?status=active|completed|failed`, `?member_id=AIA-2026-1003`, `?include_transcript=1`, `?limit=50`)*
+- `GET /api/web-voice/session/<session_id>/` *(session metadata + `extractedDetails` + `transcript` array)*
 - `GET /api/web-voice/session/<session_id>/transcript/` *(transcript array only)*
+- `POST /api/web-voice/session/<session_id>/extract/` *(triggers/refreshes AI extraction on demand and returns `extractedDetails` + `transcript`)*
+- `GET /api/web-voice/insights/` *(Admin Dashboard endpoint: returns all sessions with `extractedDetails`, `outcome`, `summary`, `memberId`, and optional `?include_transcript=1`, `?search=`, `?outcome=`, `?member_id=`)*
+
+**`extractedDetails` Object Shape (auto-extracted when session ends):**
+```json
+{
+  "userName": "Rajesh Kapoor",
+  "address": "42 Broadway, Hicksville, NY 11801",
+  "phone": "516-555-0123",
+  "dob": "1958-05-14",
+  "email": "rajesh@example.com",
+  "emergencyContactName": "Sunita Kapoor",
+  "emergencyRelationship": "Spouse",
+  "emergencyPhone": "516-555-0199",
+  "pcpName": "Dr. Patel",
+  "pcpContactInfo": "Northwell Health (516-555-0110)",
+  "outcome": "Completed",
+  "summary": "Collected full participant, emergency contact, and PCP details.",
+  "extractedAt": "2026-12-24T10:35:00+00:00"
+}
+```
 
 ---
 

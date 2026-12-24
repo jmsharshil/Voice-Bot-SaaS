@@ -69,11 +69,16 @@ class WebVoiceSessionManager:
         session = WebVoiceSession.objects.filter(session_id=session_id).first()
         if not session:
             return None
-        if session.status == "ACTIVE" or status == "FAILED":
+        was_active = session.status == "ACTIVE"
+        if was_active or status == "FAILED":
             session.mark_ended(status=status, error_message=error_message)
         elif not session.ended_at:
             session.ended_at = timezone.now()
             session.save(update_fields=["ended_at"])
+
+        if status == "COMPLETED" and session.messages.exists() and not hasattr(session, "insight"):
+            from .transcript_extractor import extract_session_insight_in_background
+            extract_session_insight_in_background(str(session.session_id))
         return session
 
 
