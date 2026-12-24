@@ -1,6 +1,7 @@
 from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from conversations.models import SarvamCallRecord
@@ -24,6 +25,7 @@ def _user_can_access_call(user, call_record: SarvamCallRecord) -> bool:
 
 
 @login_required
+@xframe_options_sameorigin
 def download_resume_pdf(request, call_record_id):
     """
     Downloads (or previews with ?inline=1) the generated Resume PDF for a SarvamCallRecord.
