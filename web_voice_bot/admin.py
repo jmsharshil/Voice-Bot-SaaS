@@ -1,5 +1,11 @@
 from django.contrib import admin
-from .models import WebVoiceMessage, WebVoiceSession, WellnessCheckIn, WellnessMember
+from .models import (
+    WebVoiceMessage,
+    WebVoiceSession,
+    WebVoiceSessionInsight,
+    WellnessCheckIn,
+    WellnessMember,
+)
 
 
 class WebVoiceMessageInline(admin.TabularInline):
@@ -46,3 +52,11 @@ class WellnessCheckInAdmin(admin.ModelAdmin):
     list_filter = ("date_key", "method")
     search_fields = ("id", "member_id_code", "member_name", "phone")
     readonly_fields = ("id", "timestamp")
+
+
+@admin.register(WebVoiceSessionInsight)
+class WebVoiceSessionInsightAdmin(admin.ModelAdmin):
+    list_display = ("session", "user_name", "phone", "dob", "email", "outcome", "extracted_at")
+    list_filter = ("outcome", "extracted_at")
+    search_fields = ("session__session_id", "user_name", "phone", "email", "emergency_contact_name", "pcp_name")
+    readonly_fields = ("extracted_at",)

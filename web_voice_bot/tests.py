@@ -178,3 +178,72 @@ class WellnessAPITests(TestCase):
         self.assertEqual(sum_resp.json()["totalRegistrations"], 1)
         self.assertEqual(sum_resp.json()["totalCheckIns"], 2)
 
+
+class TranscriptExtractionTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_extract_session_details_and_insights_api(self):
+        reg = self.client.post(
+            "/api/members/register",
+            {"name": "Rajesh Kapoor", "phone": "516-555-0123"},
+            format="json",
+        )
+        member_id = reg.json()["member"]["id"]
+
+        start = self.client.post(
+            "/api/web-voice/session/start/",
+            {"member_id": member_id},
+            format="json",
+        )
+        sid = start.json()["session_id"]
+        session = WebVoiceSession.objects.get(session_id=sid)
+        WebVoiceMessage.objects.create(
+            session=session,
+            role="user",
+            text="My name is Rajesh Kapoor, DOB 1958-05-14, address 42 Broadway Hicksville NY, email rajesh@example.com. Emergency contact Sunita Kapoor, Spouse, 516-555-0199. Doctor is Dr. Patel at Northwell 516-555-0110.",
+        )
+
+        mocked_json = json.dumps({
+            "user_name": "Rajesh Kapoor",
+            "address": "42 Broadway, Hicksville, NY",
+            "phone": "516-555-0123",
+            "dob": "1958-05-14",
+            "email": "rajesh@example.com",
+            "emergency_contact_name": "Sunita Kapoor",
+            "emergency_relationship": "Spouse",
+            "emergency_phone": "516-555-0199",
+            "pcp_name": "Dr. Patel",
+            "pcp_contact_info": "Northwell 516-555-0110",
+            "outcome": "Completed",
+            "summary": "Collected full participant, emergency contact, and PCP details.",
+        })
+
+        class _FakeMsg:
+            content = mocked_json
+
+        class _FakeChoice:
+            message = _FakeMsg()
+
+        class _FakeResp:
+            choices = [_FakeChoice()]
+
+        with patch("web_voice_bot.services.transcript_extractor._get_openai_client") as mock_client_fn:
+            mock_client_fn.return_value.chat.completions.create.return_value = _FakeResp()
+            ext_resp = self.client.post(f"/api/web-voice/session/{sid}/extract/")
+
+        self.assertEqual(ext_resp.status_code, 200)
+        details = ext_resp.json()["extractedDetails"]
+        self.assertEqual(details["userName"], "Rajesh Kapoor")
+        self.assertEqual(details["dob"], "1958-05-14")
+        self.assertEqual(details["emergencyContactName"], "Sunita Kapoor")
+        self.assertEqual(details["pcpName"], "Dr. Patel")
+        self.assertEqual(details["outcome"], "Completed")
+
+        ins_resp = self.client.get(f"/api/web-voice/insights/?member_id={member_id}&include_transcript=1")
+        self.assertEqual(ins_resp.status_code, 200)
+        self.assertEqual(ins_resp.json()["count"], 1)
+        self.assertEqual(ins_resp.json()["sessions"][0]["memberId"], member_id)
+        self.assertEqual(len(ins_resp.json()["sessions"][0]["transcript"]), 1)
+
+
