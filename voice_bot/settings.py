@@ -55,6 +55,7 @@ ALLOWED_HOSTS = [
     "jmstechnova.com",
     "www.jmstechnova.com",
     "autodealer.naavya.ai",
+    "https://www.naavya.ai",
 ]
 
 
@@ -70,6 +71,7 @@ CSRF_TRUSTED_ORIGINS = [
     "https://*.ngrok-free.dev",
     "https://*.ngrok-free.app",
     "https://autodealer.naavya.ai",
+    "https://www.naavya.ai",
 ]
 
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
