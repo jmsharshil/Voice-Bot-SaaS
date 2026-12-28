@@ -171,12 +171,23 @@ class WellnessAPITests(TestCase):
         self.assertEqual(chk_resp.status_code, 200)
         self.assertEqual(len(chk_resp.json()["checkIns"]), 1)
 
-        # 8. Admin summary
-        sum_resp = self.client.get("/api/admin/summary")
-        self.assertEqual(sum_resp.status_code, 200)
-        self.assertEqual(sum_resp.json()["totalPresentToday"], 2)
-        self.assertEqual(sum_resp.json()["totalRegistrations"], 1)
-        self.assertEqual(sum_resp.json()["totalCheckIns"], 2)
+        # 8. Admin summary (no date -> all-time, with date -> that day)
+        from django.utils import timezone as dj_tz
+        today_str = dj_tz.localdate().isoformat()
+
+        sum_all = self.client.get("/api/admin/summary")
+        self.assertEqual(sum_all.status_code, 200)
+        self.assertEqual(sum_all.json()["date"], "all")
+        self.assertEqual(sum_all.json()["totalRegistrations"], 1)
+        self.assertEqual(sum_all.json()["totalCheckIns"], 1)
+        self.assertEqual(sum_all.json()["totalPresentToday"], 2)
+
+        sum_today = self.client.get(f"/api/admin/summary?date={today_str}")
+        self.assertEqual(sum_today.status_code, 200)
+        self.assertEqual(sum_today.json()["date"], today_str)
+        self.assertEqual(sum_today.json()["totalRegistrations"], 1)
+        self.assertEqual(sum_today.json()["totalCheckIns"], 1)
+        self.assertEqual(sum_today.json()["totalPresentToday"], 2)
 
 
 class TranscriptExtractionTests(TestCase):

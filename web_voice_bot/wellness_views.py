@@ -3,7 +3,8 @@ import time
 from datetime import datetime
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
@@ -252,22 +253,42 @@ def checkins_view(request):
 @authentication_classes([JWTAuthentication])
 @permission_classes([AllowAny])
 def admin_summary(request):
-    """GET /api/admin/summary?date=YYYY-MM-DD"""
+    """
+    GET /api/admin/summary
+    - Without ?date=: returns all-time totalRegistrations, totalCheckIns (non-registration check-ins),
+      and totalPresentToday = totalRegistrations + totalCheckIns.
+    - With ?date=YYYY-MM-DD: returns that particular date's registrations, check-ins,
+      and totalPresentToday = totalRegistrations + totalCheckIns.
+    """
     date_param = str(request.query_params.get("date") or "").strip()
+    tz = timezone.get_current_timezone()
+
+    non_reg_checkins = WellnessCheckIn.objects.annotate(
+        reg_date=TruncDate("member__registered_at", tzinfo=tz)
+    ).filter(Q(member__isnull=True) | ~Q(date_key=F("reg_date")))
+
     if date_param:
         try:
             target_date = datetime.strptime(date_param, "%Y-%m-%d").date()
         except ValueError:
             return Response({"error": "Invalid date format. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
+
+        reg_count = WellnessMember.objects.annotate(
+            reg_date=TruncDate("registered_at", tzinfo=tz)
+        ).filter(reg_date=target_date).count()
+        checkin_count = non_reg_checkins.filter(date_key=target_date).count()
+        date_label = target_date.isoformat()
     else:
-        target_date = timezone.localdate()
+        reg_count = WellnessMember.objects.count()
+        checkin_count = non_reg_checkins.count()
+        date_label = "all"
 
     return Response(
         {
-            "date": target_date.isoformat(),
-            "totalPresentToday": WellnessCheckIn.objects.filter(date_key=target_date).count(),
-            "totalRegistrations": WellnessMember.objects.count(),
-            "totalCheckIns": WellnessCheckIn.objects.count(),
+            "date": date_label,
+            "totalPresentToday": reg_count + checkin_count,
+            "totalRegistrations": reg_count,
+            "totalCheckIns": checkin_count,
         },
         status=status.HTTP_200_OK,
     )
