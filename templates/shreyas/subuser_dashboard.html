@@ -802,13 +802,17 @@
                 </div>
             </div>
 
-            <div class="sidebar-status-card" title="Your Assigned Department">
+            <div class="sidebar-status-card" title="Your Assigned Department(s)">
                 <div class="sidebar-status-icon" style="background: #f0fdf4; color: var(--dept-color);">
                     <i class="fa-solid fa-tag"></i>
                 </div>
                 <div class="sidebar-status-info">
-                    <span class="sidebar-status-label">Assigned Unit</span>
-                    <span class="sidebar-status-val">{{ current_department.name }}</span>
+                    <span class="sidebar-status-label">Assigned Unit{% if has_multiple_departments %}s{% endif %}</span>
+                    <span class="sidebar-status-val" style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px;">
+                        {% for d in assigned_departments %}
+                        <span style="background: {{ d.badge_color }}; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 12px;">{{ d.name }}</span>
+                        {% endfor %}
+                    </span>
                 </div>
             </div>
         </div>
@@ -877,7 +881,10 @@
                 </div>
                 <div>
                     <div class="brand-title">
-                        Shreyas Foundation <span class="dept-badge">{{ current_department.name }}</span>
+                        Shreyas Foundation
+                        {% for d in assigned_departments %}
+                        <span class="dept-badge" style="background: {{ d.badge_color }}; margin-left: 4px;">{{ d.name }}</span>
+                        {% endfor %}
                     </div>
                     <div style="font-size: 12px; color: var(--text-muted);">
                         Voice Inquiries Portal
@@ -907,9 +914,16 @@
         <!-- BANNER -->
         <div class="banner-card">
             <div>
-                <h1 class="banner-title">{{ current_department.name }} Department Inquiries</h1>
+                <h1 class="banner-title">
+                    {% if has_multiple_departments %}
+                    Assigned Departments Inquiries
+                    {% else %}
+                    {{ current_department.name }} Department Inquiries
+                    {% endif %}
+                </h1>
                 <p class="banner-subtitle">
-                    Automated voice agent calls filtered strictly for {{ current_department.name }}.
+                    Automated voice agent calls filtered strictly for:
+                    {% for d in assigned_departments %}{{ d.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.
                 </p>
             </div>
             <div style="font-size: 32px; opacity: 0.85;">
@@ -976,12 +990,24 @@
         </div>
 
         <!-- FILTER BAR -->
-        <div class="filter-bar">
-            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div class="filter-bar" style="flex-wrap: wrap; gap: 12px;">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                 <div style="font-size: 14px; font-weight: 700; color: #334155;">
                     <i class="fa-solid fa-phone" style="color: var(--dept-color); margin-right: 6px;"></i>
                     <span id="leadsCountText">Loading calls...</span>
                 </div>
+                {% if has_multiple_departments %}
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: 6px;">
+                    <button type="button" class="dept-filter-pill active" data-slug="all" onclick="filterByDept('all', this)" style="border: 1px solid #cbd5e1; background: var(--dept-color); color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                        All Assigned
+                    </button>
+                    {% for d in assigned_departments %}
+                    <button type="button" class="dept-filter-pill" data-slug="{{ d.slug }}" onclick="filterByDept('{{ d.slug }}', this)" style="border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer;">
+                        <i class="fa-solid {{ d.icon }}" style="color: {{ d.badge_color }}; margin-right: 4px;"></i>{{ d.name }}
+                    </button>
+                    {% endfor %}
+                </div>
+                {% endif %}
                 <span id="activeFilterPill" style="display: none; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; background: #eef2ff; color: #4f46e5; padding: 4px 10px; border-radius: 20px;">
                     <span id="filterPillText">Filter: All</span>
                     <i class="fa-solid fa-xmark" style="cursor: pointer; opacity: 0.7;" onclick="clearCardFilter()" title="Clear filter"></i>
@@ -997,6 +1023,9 @@
                     <thead>
                         <tr>
                             <th>Caller Details</th>
+                            {% if has_multiple_departments %}
+                            <th>Department</th>
+                            {% endif %}
                             <th>Inquiry Topic</th>
                             <th>Duration</th>
                             <th>Interest Level</th>
@@ -1091,9 +1120,23 @@
             }
         }
 
-        const deptSlug = "{{ current_department.slug }}";
+        let deptSlug = "all";
+        const hasMultipleDepts = {{ has_multiple_departments|yesno:"true,false" }};
         let currentCardFilter = 'all';
         let departmentLeads = [];
+
+        function filterByDept(slug, btnEl) {
+            deptSlug = slug;
+            document.querySelectorAll('.dept-filter-pill').forEach(btn => {
+                btn.style.background = '#fff';
+                btn.style.color = '#334155';
+            });
+            if (btnEl) {
+                btnEl.style.background = 'var(--dept-color)';
+                btnEl.style.color = '#fff';
+            }
+            fetchLeads();
+        }
 
         function openModal(id) { document.getElementById(id).classList.add('active'); }
         function closeModal(id) {
@@ -1251,21 +1294,30 @@
 
         function renderLeads(leads) {
             const tbody = document.getElementById('leadsTableBody');
-            document.getElementById('leadsCountText').innerText = `${leads.length} calls received for {{ current_department.name }}`;
+            const deptLabel = hasMultipleDepts ? 'your assigned departments' : '{{ current_department.name|escapejs }}';
+            document.getElementById('leadsCountText').innerText = `${leads.length} calls received for ${deptLabel}`;
 
+            const colCount = hasMultipleDepts ? 8 : 7;
             if (!leads.length) {
-                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 40px; color: #94a3b8;">No inquiries recorded yet for {{ current_department.name }}.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align:center; padding: 40px; color: #94a3b8;">No inquiries recorded yet for ${deptLabel}.</td></tr>`;
                 return;
             }
 
             tbody.innerHTML = leads.map(l => {
                 const sentClass = l.sentiment === 'HOT' ? 'badge-hot' : (l.sentiment === 'WARM' ? 'badge-warm' : 'badge-cold');
+                const deptCol = hasMultipleDepts ? `
+                        <td>
+                            <span style="display: inline-flex; align-items: center; gap: 5px; background: ${l.department_color || '#64748b'}; color: #fff; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 14px; white-space: nowrap;">
+                                <i class="fa-solid ${l.department_icon || 'fa-tag'}"></i> ${l.department_name || 'Unassigned'}
+                            </span>
+                        </td>` : '';
                 return `
                     <tr>
                         <td>
                             <strong>${l.caller_name}</strong>
                             <div style="font-size: 12px; color: #64748b; margin-top: 2px;">${l.phone_number}</div>
                         </td>
+                        ${deptCol}
                         <td>
                             <span style="font-weight: 600; color: #334155;">${l.detected_intent || 'General Inquiry'}</span>
                             ${l.matched_keywords ? `<div style="font-size: 11px; color: #64748b;">(Trigger: ${l.matched_keywords})</div>` : ''}

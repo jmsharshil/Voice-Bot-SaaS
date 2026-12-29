@@ -1319,7 +1319,7 @@
                             </div>
                         </div>
                         <div style="display: flex; gap: 8px; align-items: center;">
-                            <button class="btn-icon" title="Edit User" onclick="openEditUserModal({{ mu.user.id }}, '{{ mu.user.username|escapejs }}', '{{ mu.user_type }}', '{{ mu.assigned_departments.first.id|default:'' }}')" style="color: var(--primary); background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 6px 10px; cursor: pointer;">
+                            <button class="btn-icon" title="Edit User" onclick="openEditUserModal({{ mu.user.id }}, '{{ mu.user.username|escapejs }}', '{{ mu.user_type }}', [{% for d in mu.assigned_departments.all %}{{ d.id }}{% if not forloop.last %},{% endif %}{% endfor %}])" style="color: var(--primary); background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 6px 10px; cursor: pointer;">
                                 <i class="fa-solid fa-pen-to-square"></i>
                             </button>
                             <button class="btn-icon" title="Delete User" onclick="deleteSubuser({{ mu.user.id }}, '{{ mu.user.username|escapejs }}')" style="color: var(--danger); background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 6px 10px; cursor: pointer;">
@@ -1361,13 +1361,18 @@
                     </div>
 
                     <div class="form-group" id="deptSelectGroup">
-                        <label class="form-label">Assign Department</label>
-                        <select id="subDeptId" class="form-control">
-                            <option value="">-- Choose Department --</option>
+                        <label class="form-label">Assign Departments <span style="font-size: 11px; color: var(--text-muted); font-weight: normal;">(Select one or more)</span></label>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; max-height: 160px; overflow-y: auto; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: #f8fafc;">
                             {% for d in departments %}
-                            <option value="{{ d.id }}">{{ d.name }}</option>
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; padding: 6px 8px; border-radius: 8px; background: #fff; border: 1px solid #e2e8f0;">
+                                <input type="checkbox" name="subDeptIds" value="{{ d.id }}" style="accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer;">
+                                <span style="display: inline-flex; align-items: center; gap: 5px; font-weight: 500;">
+                                    <i class="fa-solid {{ d.icon }}" style="color: {{ d.badge_color }}; font-size: 12px;"></i>
+                                    {{ d.name }}
+                                </span>
+                            </label>
                             {% endfor %}
-                        </select>
+                        </div>
                     </div>
 
                     <button type="submit" class="btn-action btn-primary" style="width: 100%; justify-content: center;">
@@ -1416,13 +1421,18 @@
                     {% endif %}
 
                     <div class="form-group" id="editDeptSelectGroup" style="margin-bottom: 18px;">
-                        <label class="form-label">Assign Department</label>
-                        <select id="editDeptId" class="form-control">
-                            <option value="">-- Choose Department --</option>
+                        <label class="form-label">Assign Departments <span style="font-size: 11px; color: var(--text-muted); font-weight: normal;">(Select one or more)</span></label>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; max-height: 170px; overflow-y: auto; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: #f8fafc;">
                             {% for d in departments %}
-                            <option value="{{ d.id }}">{{ d.name }}</option>
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; cursor: pointer; padding: 6px 8px; border-radius: 8px; background: #fff; border: 1px solid #e2e8f0;">
+                                <input type="checkbox" name="editDeptIds" value="{{ d.id }}" style="accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer;">
+                                <span style="display: inline-flex; align-items: center; gap: 5px; font-weight: 500;">
+                                    <i class="fa-solid {{ d.icon }}" style="color: {{ d.badge_color }}; font-size: 12px;"></i>
+                                    {{ d.name }}
+                                </span>
+                            </label>
                             {% endfor %}
-                        </select>
+                        </div>
                     </div>
 
                     <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px;">
@@ -1832,11 +1842,10 @@
             e.preventDefault();
             const roleElem = document.getElementById('subUserRole');
             const roleVal = roleElem ? roleElem.value : 'SUB_USER';
-            const deptElem = document.getElementById('subDeptId');
-            const deptId = deptElem ? deptElem.value : null;
+            const checkedDepts = Array.from(document.querySelectorAll('input[name="subDeptIds"]:checked')).map(cb => parseInt(cb.value));
 
-            if (roleVal === 'SUB_USER' && !deptId) {
-                alert("Please select a department for the sub-user.");
+            if (roleVal === 'SUB_USER' && checkedDepts.length === 0) {
+                alert("Please select at least one department for the sub-user.");
                 return;
             }
 
@@ -1845,7 +1854,7 @@
                 user_type: roleVal,
                 username: document.getElementById('subUsername').value,
                 password: document.getElementById('subPassword').value,
-                department_ids: (deptId && roleVal === 'SUB_USER') ? [parseInt(deptId)] : []
+                department_ids: roleVal === 'SUB_USER' ? checkedDepts : []
             };
             const res = await fetch('/shreyas/api/subuser/', {
                 method: 'POST',
@@ -1874,7 +1883,7 @@
             }
         }
 
-        function openEditUserModal(id, username, role, deptId) {
+        function openEditUserModal(id, username, role, deptIds) {
             document.getElementById('editUserId').value = id;
             document.getElementById('editUsername').value = username;
             document.getElementById('editPassword').value = '';
@@ -1885,10 +1894,10 @@
                 toggleEditDeptSelect(roleElem.value);
             }
             
-            const deptElem = document.getElementById('editDeptId');
-            if (deptElem) {
-                deptElem.value = deptId || '';
-            }
+            const selectedIds = Array.isArray(deptIds) ? deptIds.map(Number) : (deptIds ? [Number(deptIds)] : []);
+            document.querySelectorAll('input[name="editDeptIds"]').forEach(cb => {
+                cb.checked = selectedIds.includes(parseInt(cb.value));
+            });
             
             openModal('modalEditUser');
         }
@@ -1910,11 +1919,10 @@
             const password = document.getElementById('editPassword').value.trim();
             const roleElem = document.getElementById('editUserRole');
             const roleVal = roleElem ? roleElem.value : 'SUB_USER';
-            const deptElem = document.getElementById('editDeptId');
-            const deptId = deptElem ? deptElem.value : null;
+            const checkedDepts = Array.from(document.querySelectorAll('input[name="editDeptIds"]:checked')).map(cb => parseInt(cb.value));
 
-            if (roleVal === 'SUB_USER' && !deptId) {
-                alert("Please select a department for the sub-user.");
+            if (roleVal === 'SUB_USER' && checkedDepts.length === 0) {
+                alert("Please select at least one department for the sub-user.");
                 return;
             }
 
@@ -1923,7 +1931,7 @@
                 user_id: parseInt(userId),
                 username: username,
                 user_type: roleVal,
-                department_ids: (deptId && roleVal === 'SUB_USER') ? [parseInt(deptId)] : []
+                department_ids: roleVal === 'SUB_USER' ? checkedDepts : []
             };
             if (password) {
                 payload.password = password;
