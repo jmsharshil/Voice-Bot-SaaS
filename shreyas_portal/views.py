@@ -158,12 +158,13 @@ def shreyas_subuser_dashboard_view(request):
         })
 
     primary_dept = allowed_depts.first()
-    dept_qs = ShreyasCallLead.objects.filter(department=primary_dept)
+    dept_qs = ShreyasCallLead.objects.filter(department__in=allowed_depts)
     context = {
         "user": request.user,
         "profile": profile,
         "assigned_departments": allowed_depts,
         "current_department": primary_dept,
+        "has_multiple_departments": allowed_depts.count() > 1,
         "total_leads": dept_qs.count(),
         "hot_leads": dept_qs.filter(lead_sentiment="HOT").count(),
         "warm_leads": dept_qs.filter(lead_sentiment="WARM").count(),
@@ -195,6 +196,8 @@ def api_get_leads(request):
     if not profile.can_view_all_departments():
         allowed_ids = profile.get_allowed_department_ids()
         qs = qs.filter(department_id__in=allowed_ids)
+        if dept_filter and dept_filter != "all":
+            qs = qs.filter(department__slug=dept_filter)
     elif dept_filter and dept_filter != "all":
         if dept_filter == "unassigned":
             qs = qs.filter(department__isnull=True)
