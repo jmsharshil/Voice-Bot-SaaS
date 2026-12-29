@@ -3,8 +3,23 @@ from django.utils.html import format_html
 from .models import (
     ConversationLog, ConversationSession, Conversation, Message,
     LeadAnalysis, CallDetailRecord, SarvamCallRecord, SarvamAgent,
-    SarvamCampaign, SarvamCampaignLead, SarvamAgentMinuteAdjustment, AITokenUsageLog
+    SarvamCampaign, SarvamCampaignLead, SarvamAgentMinuteAdjustment, AITokenUsageLog, ServerErrorLog
 )
+
+
+@admin.register(ServerErrorLog)
+class ServerErrorLogAdmin(admin.ModelAdmin):
+    list_display = ("series_badge", "status_code", "method", "path", "user_display", "ip_address", "created_at")
+    list_filter = ("series", "status_code", "method", "created_at")
+    search_fields = ("path", "error_message", "traceback_text", "user_display", "ip_address")
+    readonly_fields = ("series", "status_code", "method", "path", "query_string", "user_display", "ip_address", "error_message", "traceback_text", "created_at")
+    date_hierarchy = "created_at"
+
+    def series_badge(self, obj):
+        if obj.series == "5xx":
+            return format_html('<span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:999px;font-weight:700;">5xx</span>')
+        return format_html('<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-weight:700;">4xx</span>')
+    series_badge.short_description = "Series"
 
 
 @admin.register(AITokenUsageLog)

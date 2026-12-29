@@ -6753,6 +6753,35 @@ def sarvam_upload_campaign_api(request, agent_slug=None):
             "remaining_minutes": 0,
         }, status=400)
 
+    # Per-User Active Campaign Lock: a user cannot start a second campaign while one of theirs is still running
+    if request.user and request.user.is_authenticated:
+        active_user_campaign = SarvamCampaign.objects.filter(
+            created_by=request.user,
+            status__in=[
+                "RUNNING_MAIN",
+                "WAITING_RETRY_1",
+                "RUNNING_RETRY_1",
+                "WAITING_RETRY_2",
+                "RUNNING_RETRY_2",
+            ],
+        ).order_by("-created_at").first()
+        if active_user_campaign:
+            return Response({
+                "status": "error",
+                "code": "ACTIVE_CAMPAIGN_EXISTS",
+                "active_campaign_id": active_user_campaign.id,
+                "active_campaign_name": active_user_campaign.name,
+                "active_campaign_status": active_user_campaign.status,
+                "error": (
+                    f"You already have an active campaign running ('{active_user_campaign.name}' — "
+                    f"{active_user_campaign.status}). Please wait for it to finish or cancel it before starting a new campaign."
+                ),
+                "message": (
+                    f"You already have an active campaign running ('{active_user_campaign.name}' — "
+                    f"{active_user_campaign.status}). Please wait for it to finish or cancel it before starting a new campaign."
+                ),
+            }, status=409)
+
     if "file" not in request.FILES and "excel_file" not in request.FILES:
         return Response({"error": "No file uploaded. Please select an Excel or CSV file."}, status=400)
 

@@ -392,6 +392,30 @@ class AITokenUsageLog(models.Model):
         ordering = ["-created_at"]
 
 
+class ServerErrorLog(models.Model):
+    """
+    Automatic audit history of all 4xx and 5xx HTTP errors & unhandled exceptions.
+    """
+    series = models.CharField(max_length=10, db_index=True, help_text="4xx or 5xx")
+    status_code = models.PositiveIntegerField(db_index=True)
+    method = models.CharField(max_length=10, default="GET")
+    path = models.CharField(max_length=500, db_index=True)
+    query_string = models.TextField(blank=True, default="")
+    user_display = models.CharField(max_length=150, blank=True, default="Anonymous")
+    ip_address = models.CharField(max_length=64, blank=True, default="")
+    error_message = models.TextField(blank=True, default="")
+    traceback_text = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self):
+        return f"[{self.status_code}] {self.method} {self.path}"
+
+    class Meta:
+        verbose_name = "Server Error Log (4xx / 5xx)"
+        verbose_name_plural = "Server Error Logs (4xx / 5xx)"
+        ordering = ["-created_at"]
+
+
 class SarvamCallRecord(models.Model):
     """
     Stores all Sarvam AI Agent outbound calls and incoming CDR webhooks.
