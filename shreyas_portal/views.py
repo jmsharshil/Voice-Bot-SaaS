@@ -6,6 +6,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.csrf import csrf_exempt
+from django.utils import timezone
 from django.utils.text import slugify
 from django.db.models import Count, Q
 
@@ -190,7 +191,7 @@ def api_get_leads(request):
     sentiment_filter = request.GET.get("sentiment", "all")
     search_q = request.GET.get("search", "").strip()
 
-    qs = ShreyasCallLead.objects.all().select_related("department")
+    qs = ShreyasCallLead.objects.all().select_related("department", "sarvam_call_record")
 
     # Scope permissions
     if not profile.can_view_all_departments():
@@ -232,6 +233,13 @@ def api_get_leads(request):
                 if not audio_src.startswith("/proxy-audio") and not audio_src.startswith("/api/proxy-audio"):
                     audio_src = f"/api/proxy-audio/?url={urllib.parse.quote(audio_src, safe='')}"
 
+        call_dt = (
+            l.sarvam_call_record.start_time
+            if l.sarvam_call_record and l.sarvam_call_record.start_time
+            else l.created_at
+        )
+        local_dt = timezone.localtime(call_dt) if timezone.is_aware(call_dt) else call_dt
+
         leads_data.append({
             "id": l.id,
             "caller_name": l.caller_name,
@@ -250,7 +258,7 @@ def api_get_leads(request):
             "detected_intent": l.detected_intent,
             "matched_keywords": l.matched_keywords,
             "notes": l.notes,
-            "created_at": l.created_at.strftime("%b %d, %Y %I:%M %p"),
+            "created_at": local_dt.strftime("%b %d, %Y %I:%M %p"),
         })
 
     # Calculate stats for the user's accessible scope
