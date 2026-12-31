@@ -1738,11 +1738,11 @@ def sarvam_cdr_webhook(request):
                             break
 
         if not webhook_sarvam_agent:
-            # Fallback ONLY if no app_id or phone was specified at all (single-tenant legacy fallback)
-            if not cdr_app_id and not cdr_agent_phone:
-                webhook_sarvam_agent = SarvamAgent.objects.filter(is_active=True).first()
-            else:
-                print(f"⚠️ [CDR SECURITY]: Webhook for unknown app_id '{cdr_app_id}' / phone '{cdr_agent_phone}' - not bound to any agent to prevent cross-tenant leakage.")
+            # Never bind an unidentifiable CDR to an arbitrary first active agent (prevents cross-tenant leakage)
+            print(
+                f"⚠️ [CDR SECURITY]: Could not resolve SarvamAgent for app_id='{cdr_app_id}', "
+                f"phone='{cdr_agent_phone}'. Leaving sarvam_agent=None to prevent cross-client leakage."
+            )
 
         print(f"🔍 [SARVAM CDR] Resolved agent: {webhook_sarvam_agent.name if webhook_sarvam_agent else 'DEFAULT (env)'} | app_id={cdr_app_id} | deployment_id={deployment_id}")
 
@@ -4796,15 +4796,14 @@ def sarvam_leads_data(request, agent_slug=None):
         item_agent_p = item.get("agent_phone_number") or ""
 
         # ANTI-LEAK FILTER: Strictly match remote items to current sarvam_agent
+        # Never match by customer phone_number (the same customer can call multiple agents)
         is_owner = False
         if sarvam_agent:
-            if sarvam_agent.agent_phone and item_agent_p and _normalize_phone(sarvam_agent.agent_phone) == _normalize_phone(item_agent_p):
+            if sarvam_agent.app_id and item.get("app_id") and sarvam_agent.app_id == item.get("app_id"):
                 is_owner = True
-            elif sarvam_agent.app_id and item.get("app_id") and sarvam_agent.app_id == item.get("app_id"):
+            elif sarvam_agent.agent_phone and item_agent_p and _normalize_phone(sarvam_agent.agent_phone) == _normalize_phone(item_agent_p):
                 is_owner = True
             elif iid and iid in agent_existing_iids:
-                is_owner = True
-            elif clean_item_p and clean_item_p in local_contacts:
                 is_owner = True
         elif is_superuser:
             is_owner = True
